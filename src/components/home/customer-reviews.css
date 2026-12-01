@@ -1,0 +1,195 @@
+
+.avelune-home-reviews {
+  width: 100%;
+  padding: 88px 6%;
+  background: #f5f2ec;
+  color: #292823;
+}
+
+.avelune-home-reviews-inner {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+}
+
+.avelune-home-reviews-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 25px;
+  margin-bottom: 38px;
+}
+
+.avelune-home-reviews-overline {
+  color: #928675;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+}
+
+.avelune-home-reviews-heading h2 {
+  margin: 12px 0 9px;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: clamp(37px, 5vw, 53px);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+
+.avelune-home-reviews-heading p {
+  max-width: 480px;
+  margin: 0;
+  color: #817d73;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.avelune-home-reviews-note {
+  padding-bottom: 5px;
+  color: #928675;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.15em;
+}
+
+.avelune-home-reviews-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.avelune-home-review-card {
+  display: flex;
+  min-width: 0;
+  min-height: 250px;
+  flex-direction: column;
+  padding: 25px;
+  border: 1px solid #e7e1d7;
+  background: rgba(255, 255, 255, 0.48);
+}
+
+.avelune-home-review-stars {
+  color: #a27e49;
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+
+.avelune-home-review-stars span {
+  color: #d8d2c8;
+}
+
+.avelune-home-review-card h3 {
+  margin: 16px 0 5px;
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 23px;
+  font-weight: 600;
+}
+
+.avelune-home-review-copy {
+  margin: 15px 0 25px;
+  color: #716e65;
+  font-size: 12px;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+
+.avelune-home-review-footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid #e9e4dc;
+}
+
+.avelune-home-review-footer > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.avelune-home-review-footer strong {
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.avelune-home-review-verified {
+  color: #71836b;
+  font-size: 9px;
+}
+
+.avelune-home-review-footer a {
+  max-width: 48%;
+  color: #817967;
+  font-size: 9px;
+  line-height: 1.5;
+  text-align: right;
+  text-decoration: none;
+}
+
+.avelune-home-review-footer a:hover {
+  color: #292823;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.avelune-home-reviews-bottom {
+  display: flex;
+  justify-content: center;
+  margin-top: 31px;
+}
+
+.avelune-home-reviews-bottom span {
+  color: #928675;
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.17em;
+  text-align: center;
+}
+
+@media (max-width: 900px) {
+  .avelune-home-reviews-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .avelune-home-reviews {
+    padding: 60px 5%;
+  }
+
+  .avelune-home-reviews-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 15px;
+    margin-bottom: 27px;
+  }
+
+  .avelune-home-reviews-grid {
+    grid-template-columns: 1fr;
+    gap: 11px;
+  }
+
+  .avelune-home-review-card {
+    min-height: 215px;
+    padding: 21px;
+  }
+
+  .avelune-home-reviews-bottom {
+    margin-top: 25px;
+  }
+}
+
+@media (max-width: 1000px) {
+  .avelune-reviews-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 42px;
+  }
+
+  .avelune-review-form-panel {
+    width: 100%;
+    max-width: 650px;
+  }
+}
+
