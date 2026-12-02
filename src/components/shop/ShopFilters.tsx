@@ -295,7 +295,11 @@ export default function ShopFilters({
 
       const search = params.toString();
 
-      router.push(search ? `/shop?${search}` : "/shop");
+      router.push(
+        search
+          ? `/shop?${search}#shop-catalogue`
+          : "/shop#shop-catalogue"
+      );
     },
     [collectionSlug, query, router]
   );
@@ -335,7 +339,7 @@ export default function ShopFilters({
     <div className="shop-toolbar">
       <form
         className="shop-filters"
-        action="/shop"
+        action="/shop#shop-catalogue"
         method="get"
       >
         {/* SEARCH */}
