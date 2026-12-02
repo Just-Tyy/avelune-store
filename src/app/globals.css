@@ -13603,11 +13603,19 @@ html[data-theme="light"] .theme-dropdown-footer {
     opacity .3s ease;
 }
 
+.footer-column .footer-label {
+  color: #dfc49a !important;
+}
+.footer-column .footer-label::after {
+  background: #dfc49a !important;
+}
 .footer-column .footer-label:hover {
-  color: var(--text-primary, #f5f0e8);
+  color: #dfc49a !important;
+}
+.footer-column .footer-label:hover {
+  color: #FFFFFF !important;
   letter-spacing: .23em;
 }
-
 .footer-column .footer-label:hover::after {
   width: 48px;
 }
@@ -13783,4 +13791,100 @@ html[data-theme="light"] .theme-dropdown-footer {
   .footer-column .footer-social-icon {
     transition: none !important;
   }
+}
+
+
+/* AVELUNE — LIGHT FOOTER: SHARPER COLOUR FINISH */
+
+.footer-column .footer-socials {
+  border-top-color: rgba(48, 40, 32, 0.24);
+}
+
+.footer-column .footer-socials-label {
+  color: #604321;
+  opacity: 1;
+  text-shadow: none;
+}
+
+.footer-column .footer-socials-label::before,
+.footer-column .footer-socials-label::after {
+  background: #98703E;
+  opacity: 1;
+}
+
+.footer-column .footer-socials:hover .footer-socials-label {
+  color: #292117;
+}
+
+.footer-column .footer-social-item {
+  color: #30251A;
+  border-color: #A58A68;
+  background: #FBF9F5;
+  box-shadow: none;
+}
+
+.footer-column .footer-social-icon {
+  color: #30251A;
+  opacity: 1;
+}
+
+.footer-column .footer-social-item:hover {
+  color: #6F4D25;
+  border-color: #A77B3F;
+  background: #F0E5D4;
+  box-shadow: 0 4px 12px rgba(92, 65, 32, 0.12);
+}
+
+.footer-column .footer-social-item:hover .footer-social-icon {
+  color: #6F4D25;
+}
+
+.footer-column .footer-social-item::before {
+  border-color: #A77B3F;
+}
+
+.footer-socials:hover .footer-socials-label {
+  color: #76501F;
+  letter-spacing: .25em;
+  text-shadow: none;
+}
+
+
+/* FOLLOW AVELUNE — MATCHING EDITORIAL HEADING */
+.footer-column .footer-socials-label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+
+  color: #dfc49a !important;
+  font-family: var(--font-modern), Arial, sans-serif;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: .2em;
+  line-height: 1.5;
+
+  transition:
+    color .3s ease,
+    letter-spacing .35s ease;
+}
+
+/* Keep the decorative side lines */
+.footer-column .footer-socials-label::before,
+.footer-column .footer-socials-label::after {
+  background: #dfc49a !important;
+  transition: width .4s cubic-bezier(.2,.8,.2,1), opacity .3s ease;
+}
+
+/* Matching hover effect */
+.footer-column .footer-socials:hover .footer-socials-label {
+  color: #FFFFFF !important;
+  letter-spacing: .23em;
+}
+
+.footer-column .footer-socials:hover .footer-socials-label::before,
+.footer-column .footer-socials:hover .footer-socials-label::after {
+  width: 27px;
+  opacity: 1;
 }
