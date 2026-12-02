@@ -7,6 +7,8 @@ type FooterProps = {
   settings?: StorefrontSettings;
 };
 
+type SocialPlatform = "instagram" | "pinterest" | "tiktok";
+
 const fallbackSettings: StorefrontSettings = {
   store_name: "AVELUNE",
   store_description:
@@ -27,34 +29,80 @@ const fallbackSettings: StorefrontSettings = {
   tiktok_url: null,
 };
 
+function SocialIcon({ platform }: { platform: SocialPlatform }) {
+  const common = {
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.5,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true as const,
+  };
+
+  switch (platform) {
+    case "instagram":
+      return (
+        <svg {...common}>
+          <rect x="3" y="3" width="18" height="18" rx="5" />
+          <circle cx="12" cy="12" r="4" />
+          <circle
+            cx="17.5"
+            cy="6.5"
+            r=".8"
+            fill="currentColor"
+            stroke="none"
+          />
+        </svg>
+      );
+
+    case "pinterest":
+      return (
+        <svg {...common}>
+          <path
+            d="M12 3.5a8.5 8.5 0 0 0-3.1 16.4c-.1-1.3 0-2.5.3-3.7l1.2-5.1s-.3-.6-.3-1.5c0-1.4.8-2.4 1.8-2.4.8 0 1.2.6 1.2 1.4 0 .9-.6 2.3-.9 3.6-.3 1.1.5 2 1.6 2 1.9 0 3.3-2 3.3-4.9 0-2.5-1.8-4.2-4.4-4.2-3 0-4.8 2.2-4.8 4.5 0 .9.3 1.8.8 2.3.2.2.2.3.1.6l-.3 1c-.1.3-.3.4-.6.2-1.2-.6-1.9-2.4-1.9-3.9 0-3.2 2.4-6.2 7-6.2 3.7 0 6.6 2.7 6.6 6.3 0 3.8-2.4 6.9-5.7 6.9-1.1 0-2.2-.6-2.6-1.3l-.7 2.7c-.3 1-.9 2.1-1.4 2.9A8.5 8.5 0 1 0 12 3.5Z"
+            fill="currentColor"
+            stroke="none"
+          />
+        </svg>
+      );
+
+    case "tiktok":
+      return (
+        <svg {...common}>
+          <path d="M14 3v11.1a4.1 4.1 0 1 1-3.5-4.05" />
+          <path d="M14 3c.5 3.1 2.4 5 5.5 5.3" />
+        </svg>
+      );
+  }
+}
+
 export default function Footer({
   settings = fallbackSettings,
 }: FooterProps) {
   const storeName = settings.store_name?.trim() || "AVELUNE";
 
-  const socialLinks = [
-    { label: "Instagram", url: settings.instagram_url },
-    { label: "Pinterest", url: settings.pinterest_url },
-    { label: "Facebook", url: settings.facebook_url },
-    { label: "TikTok", url: settings.tiktok_url },
-  ].filter(
-    (item): item is { label: string; url: string } =>
-      Boolean(item.url?.trim()),
-  );
-
-  const email = settings.support_email?.trim();
-  const phone = settings.support_phone?.trim();
-
-  // Convert the saved phone number into an international WhatsApp number.
-  const whatsappNumber = phone
-    ? phone.replace(/\D/g, "").replace(/^0/, "234")
-    : "";
-
-  const whatsappUrl = whatsappNumber
-    ? `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
-        `Hello ${storeName}, I would like to make an enquiry.`,
-      )}`
-    : "";
+  const socialLinks: {
+    label: string;
+    url: string | null;
+    platform: SocialPlatform;
+  }[] = [
+    {
+      label: "Instagram",
+      url: settings.instagram_url,
+      platform: "instagram",
+    },
+    {
+      label: "Pinterest",
+      url: settings.pinterest_url,
+      platform: "pinterest",
+    },
+    {
+      label: "TikTok",
+      url: settings.tiktok_url,
+      platform: "tiktok",
+    },
+  ];
 
   const logo = settings.logo_url || "/logos/avelune-monogram.png";
 
@@ -108,17 +156,23 @@ export default function Footer({
 
           <Link href="/">
             <span>Home</span>
-            <span className="footer-link-arrow" aria-hidden="true">↗</span>
+            <span className="footer-link-arrow" aria-hidden="true">
+              ↗
+            </span>
           </Link>
 
           <Link href="/shop">
             <span>Shop</span>
-            <span className="footer-link-arrow" aria-hidden="true">↗</span>
+            <span className="footer-link-arrow" aria-hidden="true">
+              ↗
+            </span>
           </Link>
 
           <Link href="/#collections">
             <span>Collections</span>
-            <span className="footer-link-arrow" aria-hidden="true">↗</span>
+            <span className="footer-link-arrow" aria-hidden="true">
+              ↗
+            </span>
           </Link>
         </nav>
 
@@ -127,38 +181,51 @@ export default function Footer({
 
           <Link href="/contact">
             <span>Contact</span>
-            <span className="footer-link-arrow" aria-hidden="true">↗</span>
+            <span className="footer-link-arrow" aria-hidden="true">
+              ↗
+            </span>
           </Link>
 
-          {email && (
-            <a href={`mailto:${email}`}>
-              <span>Email us</span>
-              <span className="footer-link-arrow" aria-hidden="true">↗</span>
-            </a>
-          )}
+          <div className="footer-socials">
+            <span className="footer-socials-label">
+              <span>FOLLOW AVELUNE</span>
+            </span>
 
-          {whatsappUrl && (
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <span>WhatsApp</span>
-              <span className="footer-link-arrow" aria-hidden="true">↗</span>
-            </a>
-          )}
+            <div className="footer-socials-list">
+              {socialLinks.map((social) => {
+                const icon = (
+                  <>
+                    <span className="footer-social-icon">
+                      <SocialIcon platform={social.platform} />
+                    </span>
 
-          {socialLinks.map((social) => (
-            <a
-              key={social.label}
-              href={social.url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <span>{social.label}</span>
-              <span className="footer-link-arrow" aria-hidden="true">↗</span>
-            </a>
-          ))}
+                  </>
+                );
+
+                return social.url?.trim() ? (
+                  <a
+                    key={social.label}
+                    href={social.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="footer-social-item"
+                    aria-label={`AVELUNE on ${social.label}`}
+                  >
+                    {icon}
+                  </a>
+                ) : (
+                  <span
+                    key={social.label}
+                    className="footer-social-item is-unlinked"
+                    aria-label={`${social.label} profile coming soon`}
+                    title={`${social.label} — coming soon`}
+                  >
+                    {icon}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </div>
 

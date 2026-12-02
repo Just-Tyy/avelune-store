@@ -33,9 +33,6 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
-# vercel
-.vercel
-
 # typescript
 *.tsbuildinfo
 next-env.d.ts
@@ -45,3 +42,10 @@ next-env.d.ts
 
 # Local project notes
 products-colors.md
+
+# Vercel
+.vercel/
+
+# Environment files
+.env*
+!.env.example

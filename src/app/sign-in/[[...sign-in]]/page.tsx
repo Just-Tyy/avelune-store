@@ -3,35 +3,11 @@ import { Suspense } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { SignIn } from "@clerk/nextjs";
-
-const authAppearance = {
-  elements: {
-    rootBox: "avelune-clerk-root",
-    card: "avelune-clerk-card",
-    header: "avelune-clerk-header",
-    headerTitle: "avelune-clerk-title",
-    headerSubtitle: "avelune-clerk-subtitle",
-    formFieldLabel: "avelune-clerk-label",
-    formFieldInput: "avelune-clerk-input",
-    formButtonPrimary: "avelune-clerk-primary-button",
-    socialButtonsBlockButton: "avelune-clerk-social-button",
-    dividerLine: "avelune-clerk-divider-line",
-    dividerText: "avelune-clerk-divider-text",
-    footer: "avelune-clerk-footer",
-    footerActionText: "avelune-clerk-footer",
-    footerActionLink: "avelune-clerk-link",
-  },
-  options: {
-    socialButtonsPlacement: "top" as const,
-    socialButtonsVariant: "blockButton" as const,
-    showOptionalFields: false,
-  },
-};
+import { authAppearance } from "@/components/auth/auth-appearance";
 
 export default function SignInPage() {
   return (
     <main className="auth-page">
-      {/* AVELUNE Monogram */}
       <Link
         href="/"
         className="auth-brand"
@@ -46,7 +22,6 @@ export default function SignInPage() {
         />
       </Link>
 
-      {/* Sign-in form */}
       <div className="auth-content">
         <Suspense
           fallback={
@@ -63,7 +38,6 @@ export default function SignInPage() {
         </Suspense>
       </div>
 
-      {/* Brand signature */}
       <p className="auth-bottom-note">
         AVELUNE — WEAR YOUR INDIVIDUALITY
       </p>

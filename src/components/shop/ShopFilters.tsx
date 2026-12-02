@@ -249,7 +249,6 @@ type ShopFiltersProps = {
 };
 
 export default function ShopFilters({
-  collections,
   collectionSlug,
   sort,
   query,
@@ -257,19 +256,15 @@ export default function ShopFilters({
 }: ShopFiltersProps) {
   const router = useRouter();
 
-  const [selectedCollection, setSelectedCollection] =
-    useState(collectionSlug);
-
   const [selectedSort, setSelectedSort] =
     useState<SortOption>(sort);
 
   const [openDropdown, setOpenDropdown] =
-    useState<"collection" | "sort" | null>(null);
+    useState<"sort" | null>(null);
 
-  // Keep filter selections synchronized with URL changes.
+  // Keep sorting synchronized with URL changes.
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      setSelectedCollection(collectionSlug);
       setSelectedSort(sort);
     });
 
@@ -283,15 +278,15 @@ export default function ShopFilters({
   /* BUILD THE SHOP URL */
 
   const navigateWithFilters = useCallback(
-    (nextCollection: string, nextSort: SortOption) => {
+    (nextSort: SortOption) => {
       const params = new URLSearchParams();
 
       if (query) {
         params.set("q", query);
       }
 
-      if (nextCollection) {
-        params.set("collection", nextCollection);
+      if (collectionSlug) {
+        params.set("collection", collectionSlug);
       }
 
       if (nextSort !== "featured") {
@@ -302,16 +297,8 @@ export default function ShopFilters({
 
       router.push(search ? `/shop?${search}` : "/shop");
     },
-    [query, router]
+    [collectionSlug, query, router]
   );
-
-  /* SELECT COLLECTION */
-
-  function handleCollectionSelect(value: string) {
-    setSelectedCollection(value);
-    closeDropdown();
-    navigateWithFilters(value, selectedSort);
-  }
 
   /* SELECT SORT ORDER */
 
@@ -320,19 +307,10 @@ export default function ShopFilters({
 
     setSelectedSort(nextSort);
     closeDropdown();
-    navigateWithFilters(selectedCollection, nextSort);
+    navigateWithFilters(nextSort);
   }
 
-  const collectionOptions: DropdownOption[] = [
-    {
-      value: "",
-      label: "All Collections",
-    },
-    ...collections.map((collection) => ({
-      value: collection.slug,
-      label: collection.name,
-    })),
-  ];
+  /* SORT OPTIONS */
 
   const sortOptions: DropdownOption[] = [
     {
@@ -373,34 +351,20 @@ export default function ShopFilters({
           />
         </label>
 
-        {/* FILTER VALUES */}
+        {/* PRESERVE ACTIVE COLLECTION */}
 
         <input
           type="hidden"
           name="collection"
-          value={selectedCollection}
+          value={collectionSlug}
         />
+
+        {/* PRESERVE SORT SELECTION */}
 
         <input
           type="hidden"
           name="sort"
           value={selectedSort}
-        />
-
-        {/* COLLECTION */}
-
-        <ShopDropdown
-          label="SELECT COLLECTION"
-          value={selectedCollection}
-          options={collectionOptions}
-          isOpen={openDropdown === "collection"}
-          onToggle={() => {
-            setOpenDropdown((current) =>
-              current === "collection" ? null : "collection"
-            );
-          }}
-          onClose={closeDropdown}
-          onSelect={handleCollectionSelect}
         />
 
         {/* SORT */}
@@ -429,9 +393,9 @@ export default function ShopFilters({
         </button>
       </form>
 
-      {/* RESULT COUNT */}
+      {/* DYNAMIC PRODUCT COUNT */}
 
-      <span className="shop-result-count">
+      <span className="shop-result-count" aria-live="polite">
         {resultCount}{" "}
         {resultCount === 1 ? "PIECE" : "PIECES"}
       </span>

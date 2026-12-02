@@ -13665,3 +13665,74 @@ html.dark .admin-root :is(
     transition: none;
   }
 }
+
+
+
+
+
+/* =========================================
+   AVELUNE — SYSTEM LIGHT SIDEBAR MATCH
+   Mirror the manual Light theme exactly
+========================================= */
+
+@media (prefers-color-scheme: light) {
+  .admin-root.admin-theme-system .admin-sidebar {
+    background:
+      linear-gradient(
+        155deg,
+        color-mix(in srgb, var(--admin-sidebar) 94%, var(--admin-accent) 6%),
+        var(--admin-sidebar) 52%
+      ) !important;
+
+    border-right-color: var(--admin-border) !important;
+  }
+
+  .admin-root.admin-theme-system .admin-nav-heading {
+    color: #51432E !important;
+    font-size: 9px !important;
+    font-weight: 850 !important;
+    letter-spacing: 0.19em !important;
+    opacity: 1 !important;
+    text-shadow: none !important;
+  }
+
+  .admin-root.admin-theme-system .admin-nav-item {
+    color: #211E19 !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    opacity: 1 !important;
+    text-shadow: none !important;
+  }
+
+  .admin-root.admin-theme-system .admin-nav-item > svg {
+    color: #67512F !important;
+    opacity: 1 !important;
+    stroke-width: 2 !important;
+  }
+
+  .admin-root.admin-theme-system
+  .admin-nav-item:not(.admin-nav-disabled):hover {
+    color: #11100D !important;
+    background: rgba(130, 94, 38, 0.09) !important;
+    border-color: rgba(130, 94, 38, 0.2) !important;
+  }
+
+  .admin-root.admin-theme-system
+  .admin-nav-item:not(.admin-nav-disabled):hover > svg {
+    color: #946A2F !important;
+  }
+
+  .admin-root.admin-theme-system .admin-nav-item.active,
+  .admin-root.admin-theme-system .admin-nav-item.admin-nav-active {
+    color: #17130D !important;
+    background: rgba(169, 125, 57, 0.13) !important;
+    border-color: rgba(169, 125, 57, 0.28) !important;
+    box-shadow: inset 3px 0 0 #A77B3F !important;
+    font-weight: 800 !important;
+  }
+
+  .admin-root.admin-theme-system .admin-nav-item.active > svg,
+  .admin-root.admin-theme-system .admin-nav-item.admin-nav-active > svg {
+    color: #946A2F !important;
+  }
+}
