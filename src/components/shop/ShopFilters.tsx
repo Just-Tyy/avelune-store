@@ -9,6 +9,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type FormEvent,
 } from "react";
 import { useRouter } from "next/navigation";
 
@@ -314,6 +315,58 @@ export default function ShopFilters({
     navigateWithFilters(nextSort);
   }
 
+  /* APPLY SEARCH AND CURRENT FILTERS */
+
+  function handleApply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const formData = new FormData(event.currentTarget);
+
+    const searchQuery = String(
+      formData.get("q") ?? ""
+    ).trim();
+
+    const collection = String(
+      formData.get("collection") ?? ""
+    );
+
+    const sortValue = String(
+      formData.get("sort") ?? "featured"
+    ) as SortOption;
+
+    const params = new URLSearchParams();
+
+    if (searchQuery) {
+      params.set("q", searchQuery);
+    }
+
+    if (collection) {
+      params.set("collection", collection);
+    }
+
+    if (sortValue !== "featured") {
+      params.set("sort", sortValue);
+    }
+
+    const search = params.toString();
+
+    const destination = search
+      ? `/shop?${search}#shop-catalogue`
+      : "/shop#shop-catalogue";
+
+    router.push(destination, { scroll: false });
+
+    // Scroll after navigation has had time to update the page.
+    window.setTimeout(() => {
+      document
+        .getElementById("shop-catalogue")
+        ?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+    }, 350);
+  }
+
   /* SORT OPTIONS */
 
   const sortOptions: DropdownOption[] = [
@@ -339,8 +392,9 @@ export default function ShopFilters({
     <div className="shop-toolbar">
       <form
         className="shop-filters"
-        action="/shop#shop-catalogue"
+        action="/shop"
         method="get"
+        onSubmit={handleApply}
       >
         {/* SEARCH */}
 
