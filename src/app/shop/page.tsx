@@ -1,3 +1,4 @@
+
 import { Suspense } from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -14,14 +15,16 @@ import {
 } from "@/lib/storefront";
 
 import { getStorefrontSettings } from "@/lib/store-settings";
-
-export const instant = false;
+import { getStoreExchangeRates } from "@/lib/exchange-rate";
+import { getCustomerCurrencyContext } from "@/lib/store-currency";
 
 export const metadata: Metadata = {
   title: "Shop | AVELUNE",
   description:
     "Explore the AVELUNE collection: considered contemporary fashion shaped by individuality.",
 };
+
+export const instant = false;
 
 type ShopPageProps = {
   searchParams: Promise<{
@@ -40,10 +43,6 @@ const allowedSorts = [
 
 type SortOption = (typeof allowedSorts)[number];
 
-/* =========================================================
-   SHOP CONTENT
-========================================================= */
-
 async function ShopContent({ searchParams }: ShopPageProps) {
   const params = await searchParams;
 
@@ -51,42 +50,41 @@ async function ShopContent({ searchParams }: ShopPageProps) {
   const collectionSlug = params.collection?.trim() ?? "";
 
   const sort: SortOption = allowedSorts.includes(
-    params.sort as SortOption,
+    params.sort as SortOption
   )
     ? (params.sort as SortOption)
     : "featured";
 
-  const [collections, products, settings] = await Promise.all([
+  // Fetch the information required for currency-aware sorting first.
+  const [
+    collections,
+    settings,
+    exchangeRates,
+    currencyContext,
+  ] = await Promise.all([
     getCollections(),
-
-    getShopProducts({
-      collectionSlug: collectionSlug || undefined,
-      searchQuery: query || undefined,
-      sortBy: sort,
-    }),
-
     getStorefrontSettings(),
+    getStoreExchangeRates(),
+    getCustomerCurrencyContext(),
   ]);
 
+  // Now that the currency information is available,
+  // fetch products and sort using the selected display currency.
+  const products = await getShopProducts({
+    collectionSlug,
+    searchQuery: query,
+    sortBy: sort,
+    exchangeRates,
+    displayCurrency: currencyContext.displayCurrency,
+    fallbackCurrency: settings.currency_code,
+  });
+
   const activeCollection = collections.find(
-    (collection) => collection.slug === collectionSlug,
+    (collection) => collection.slug === collectionSlug
   );
 
-  /*
-    HERO IMAGE SELECTION
-
-    Main Shop page:
-    Uses one consistent default collection image.
-
-    Selected collection:
-    Uses that collection's representative image.
-
-    Missing collection image:
-    Falls back to the default image.
-  */
-
   const defaultHeroCollection = collections.find(
-    (collection) => collection.representativeImage,
+    (collection) => collection.representativeImage
   );
 
   const heroImage =
@@ -104,11 +102,13 @@ async function ShopContent({ searchParams }: ShopPageProps) {
     <main className="site-shell">
       <AnnouncementBar />
 
-      <Header settings={settings} />
+      <Header
+        settings={settings}
+        exchangeRates={exchangeRates}
+        displayCurrency={currencyContext.displayCurrency}
+      />
 
       <section className="shop-page">
-        {/* EDITORIAL SPLIT HERO */}
-
         <div className="shop-editorial-hero">
           <div className="shop-editorial-copy">
             <span className="shop-editorial-eyebrow">
@@ -161,8 +161,6 @@ async function ShopContent({ searchParams }: ShopPageProps) {
           />
         </div>
 
-        {/* COLLECTION SIDEBAR + PRODUCT CATALOGUE */}
-
         <div
           className="shop-collection-layout"
           id="shop-collection"
@@ -179,8 +177,6 @@ async function ShopContent({ searchParams }: ShopPageProps) {
             </p>
 
             <nav className="shop-collection-nav shop-collection-sidebar-nav">
-              {/* ALL PIECES */}
-
               <Link
                 href="/shop#shop-catalogue"
                 className={!collectionSlug ? "active" : ""}
@@ -189,8 +185,6 @@ async function ShopContent({ searchParams }: ShopPageProps) {
                 <span>All pieces</span>
                 <span aria-hidden="true">↗</span>
               </Link>
-
-              {/* DYNAMIC COLLECTIONS */}
 
               {collections.map((collection) => {
                 const linkParams = new URLSearchParams();
@@ -205,7 +199,8 @@ async function ShopContent({ searchParams }: ShopPageProps) {
                   linkParams.set("sort", sort);
                 }
 
-                const href = `/shop?${linkParams.toString()}#shop-catalogue`;
+                const href =
+                  `/shop?${linkParams.toString()}#shop-catalogue`;
 
                 const isActive =
                   collectionSlug === collection.slug;
@@ -224,8 +219,6 @@ async function ShopContent({ searchParams }: ShopPageProps) {
               })}
             </nav>
           </aside>
-
-          {/* PRODUCT CATALOGUE */}
 
           <div
             className="shop-catalogue-main"
@@ -257,6 +250,8 @@ async function ShopContent({ searchParams }: ShopPageProps) {
                     product={product}
                     index={index}
                     fallbackCurrency={settings.currency_code}
+                    exchangeRates={exchangeRates}
+                    displayCurrency={currencyContext.displayCurrency}
                   />
                 ))}
               </div>
@@ -291,18 +286,26 @@ async function ShopContent({ searchParams }: ShopPageProps) {
   );
 }
 
-/* =========================================================
-   SHOP LOADING STATE
-========================================================= */
-
 async function ShopLoading() {
-  const settings = await getStorefrontSettings();
+  const [
+    settings,
+    exchangeRates,
+    currencyContext,
+  ] = await Promise.all([
+    getStorefrontSettings(),
+    getStoreExchangeRates(),
+    getCustomerCurrencyContext(),
+  ]);
 
   return (
     <main className="site-shell">
       <AnnouncementBar />
 
-      <Header settings={settings} />
+      <Header
+        settings={settings}
+        exchangeRates={exchangeRates}
+        displayCurrency={currencyContext.displayCurrency}
+      />
 
       <section
         className="shop-page shop-loading"
@@ -337,10 +340,6 @@ async function ShopLoading() {
     </main>
   );
 }
-
-/* =========================================================
-   SHOP PAGE
-========================================================= */
 
 export default function ShopPage(props: ShopPageProps) {
   return (

@@ -10,10 +10,15 @@ import {
 } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { useCart } from "@/components/cart/CartProvider";
 import type { StorefrontSettings } from "@/lib/store-settings";
+import {
+  convertCurrency,
+  type StoreExchangeRate,
+} from "@/lib/currency-conversion";
+import type { DisplayCurrency } from "@/lib/store-currency";
 import {
   Menu,
   X,
@@ -57,6 +62,38 @@ const themeOptions = [
   },
 ];
 
+const currencyOptions: {
+  value: DisplayCurrency;
+  label: string;
+  name: string;
+  symbol: string;
+}[] = [
+  {
+    value: "NGN",
+    label: "NGN — Nigerian Naira",
+    name: "Nigerian Naira",
+    symbol: "₦",
+  },
+  {
+    value: "USD",
+    label: "USD — US Dollar",
+    name: "US Dollar",
+    symbol: "$",
+  },
+  {
+    value: "GBP",
+    label: "GBP — British Pound",
+    name: "British Pound",
+    symbol: "£",
+  },
+  {
+    value: "EUR",
+    label: "EUR — Euro",
+    name: "Euro",
+    symbol: "€",
+  },
+];
+
 const fallbackSettings: StorefrontSettings = {
   store_name: "AVELUNE",
   store_description:
@@ -79,16 +116,58 @@ const fallbackSettings: StorefrontSettings = {
 
 type HeaderProps = {
   settings?: StorefrontSettings;
+  exchangeRates: StoreExchangeRate[];
+  displayCurrency: DisplayCurrency;
 };
 
-function HeaderContent({ settings }: { settings: StorefrontSettings }) {
+function roundMoney(amount: number) {
+  return Math.round((amount + Number.EPSILON) * 100) / 100;
+}
+
+// Safely convert an individual cart item's unit price.
+// The original cart item price and currency are never modified.
+function safelyConvertCurrency(
+  amount: number,
+  sourceCurrency: string,
+  targetCurrency: DisplayCurrency,
+  exchangeRates: StoreExchangeRate[],
+): number | null {
+  if (!Number.isFinite(amount) || amount < 0) {
+    return null;
+  }
+
+  try {
+    const converted = convertCurrency(
+      amount,
+      sourceCurrency || "USD",
+      targetCurrency,
+      exchangeRates,
+    );
+
+    return Number.isFinite(converted)
+      ? roundMoney(converted)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function HeaderContent({
+  settings,
+  exchangeRates,
+  displayCurrency,
+}: {
+  settings: StorefrontSettings;
+  exchangeRates: StoreExchangeRate[];
+  displayCurrency: DisplayCurrency;
+}) {
   const pathname = usePathname();
+  const router = useRouter();
   const themeRef = useRef<HTMLDivElement>(null);
 
   const {
     items,
     itemCount,
-    subtotal,
     removeItem,
     updateQuantity,
   } = useCart();
@@ -102,8 +181,25 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
   const [themeLoaded, setThemeLoaded] = useState(false);
   const [activeHash, setActiveHash] = useState("");
 
+  const [selectedCurrency, setSelectedCurrency] =
+    useState<DisplayCurrency>(displayCurrency);
+
+  const [currencySaving, setCurrencySaving] = useState(false);
+  const [currencyError, setCurrencyError] = useState("");
+
   const storeName = settings.store_name || "AVELUNE";
-  const logo = settings.logo_url || "/logos/avelune-full-logo-crisp.png";
+  const logo =
+    settings.logo_url || "/logos/avelune-full-logo-crisp.png";
+
+  const currentCurrency =
+    currencyOptions.find(
+      (option) => option.value === selectedCurrency,
+    ) ?? currencyOptions[0];
+
+  // Keep the selector synchronized with the server-rendered preference.
+  useEffect(() => {
+    setSelectedCurrency(displayCurrency);
+  }, [displayCurrency]);
 
   // Restore the saved appearance preference after mounting.
   useEffect(() => {
@@ -180,7 +276,10 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
     document.addEventListener("pointerdown", handleOutsideClick);
 
     return () => {
-      document.removeEventListener("pointerdown", handleOutsideClick);
+      document.removeEventListener(
+        "pointerdown",
+        handleOutsideClick,
+      );
     };
   }, []);
 
@@ -226,7 +325,9 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
       "(prefers-reduced-motion: reduce)",
     ).matches;
 
-    const behavior: ScrollBehavior = prefersReducedMotion ? "auto" : "smooth";
+    const behavior: ScrollBehavior = prefersReducedMotion
+      ? "auto"
+      : "smooth";
 
     if (!targetHash) {
       if (window.location.hash) {
@@ -256,7 +357,9 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
   useEffect(() => {
     if (pathname !== "/" || !window.location.hash) return;
 
-    const sectionId = decodeURIComponent(window.location.hash.slice(1));
+    const sectionId = decodeURIComponent(
+      window.location.hash.slice(1),
+    );
 
     let secondFrame = 0;
 
@@ -281,6 +384,42 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
   const selectTheme = (selectedTheme: ThemeMode) => {
     setTheme(selectedTheme);
     setThemeOpen(false);
+  };
+
+  // Save the customer's preferred display currency.
+  const handleCurrencyChange = async (
+    currency: DisplayCurrency,
+  ) => {
+    if (currency === selectedCurrency || currencySaving) return;
+
+    const previousCurrency = selectedCurrency;
+
+    setSelectedCurrency(currency);
+    setCurrencySaving(true);
+    setCurrencyError("");
+
+    try {
+      const response = await fetch("/api/store-currency", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ currency }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Unable to save currency preference.");
+      }
+
+      router.refresh();
+    } catch {
+      setSelectedCurrency(previousCurrency);
+      setCurrencyError(
+        "Currency preference could not be saved.",
+      );
+    } finally {
+      setCurrencySaving(false);
+    }
   };
 
   const currentTheme = themeOptions.find(
@@ -313,14 +452,45 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
   };
 
   const formatPrice = (price: number, currency: string) =>
-    new Intl.NumberFormat("en-NG", {
+    new Intl.NumberFormat("en", {
       style: "currency",
-      currency: currency || "NGN",
+      currency: currency || "USD",
       maximumFractionDigits: 2,
     }).format(price);
 
-  const cartCurrency =
-    settings.currency_code || items[0]?.currency || "NGN";
+  // All cart drawer prices use the customer's selected display currency.
+  const cartCurrency = selectedCurrency;
+
+  // Convert the subtotal without changing the original cart item values.
+  const convertedSubtotal = items.reduce<number | null>(
+    (total, item) => {
+      if (total === null) return null;
+
+      const sourceLineTotal =
+        Number(item.unitPrice) * item.quantity;
+
+      if (!Number.isFinite(sourceLineTotal)) {
+        return null;
+      }
+
+      const converted = safelyConvertCurrency(
+        sourceLineTotal,
+        item.currency || "USD",
+        cartCurrency,
+        exchangeRates,
+      );
+
+      return converted === null
+        ? null
+        : total + converted;
+    },
+    0,
+  );
+
+  const safeConvertedSubtotal =
+    convertedSubtotal === null
+      ? null
+      : roundMoney(convertedSubtotal);
 
   return (
     <>
@@ -354,7 +524,9 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
                 <Link
                   key={link.label}
                   href={link.href}
-                  onClick={(event) => handleNavigation(event, link.href)}
+                  onClick={(event) =>
+                    handleNavigation(event, link.href)
+                  }
                   className={active ? "active" : ""}
                   aria-current={active ? "page" : undefined}
                 >
@@ -388,7 +560,9 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
                 </span>
 
                 <ChevronDown
-                  className={`theme-chevron ${themeOpen ? "is-open" : ""}`}
+                  className={`theme-chevron ${
+                    themeOpen ? "is-open" : ""
+                  }`}
                   size={12}
                   strokeWidth={1.7}
                 />
@@ -426,13 +600,18 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
                             className={`theme-option ${
                               selected ? "selected" : ""
                             }`}
-                            onClick={() => selectTheme(option.value)}
+                            onClick={() =>
+                              selectTheme(option.value)
+                            }
                             aria-pressed={selected}
                           >
                             <span
                               className={`theme-option-icon theme-option-icon-${option.value}`}
                             >
-                              <OptionIcon size={18} strokeWidth={1.6} />
+                              <OptionIcon
+                                size={18}
+                                strokeWidth={1.6}
+                              />
                             </span>
 
                             <span className="theme-option-copy">
@@ -447,7 +626,10 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
 
                             <span className="theme-option-check">
                               {selected && (
-                                <Check size={15} strokeWidth={2} />
+                                <Check
+                                  size={15}
+                                  strokeWidth={2}
+                                />
                               )}
                             </span>
                           </button>
@@ -462,6 +644,62 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
                   </motion.div>
                 )}
               </AnimatePresence>
+            </div>
+
+            {/* Clearly labelled shopping currency selector */}
+            <div className="currency-switcher">
+              <label
+                className="currency-switcher-label"
+                htmlFor="header-currency"
+              >
+                SHOPPING CURRENCY
+              </label>
+
+              <div className="currency-select-wrap">
+                <span className="currency-select-symbol">
+                  {currentCurrency.symbol}
+                </span>
+
+                <select
+                  id="header-currency"
+                  value={selectedCurrency}
+                  disabled={currencySaving}
+                  onChange={(event) =>
+                    handleCurrencyChange(
+                      event.target.value as DisplayCurrency,
+                    )
+                  }
+                  aria-label="Choose the currency used to display shopping prices"
+                  title="Choose your shopping currency"
+                >
+                  {currencyOptions.map((option) => (
+                    <option
+                      key={option.value}
+                      value={option.value}
+                    >
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+
+                <ChevronDown
+                  className="currency-select-chevron"
+                  size={13}
+                  strokeWidth={1.8}
+                />
+              </div>
+
+              {currencySaving && (
+                <span className="currency-saving-note">
+                  Updating prices...
+                </span>
+              )}
+
+              {currencyError && (
+                <span className="currency-error" role="status">
+                  {currencyError}
+                </span>
+              )}
             </div>
 
             {/* Search */}
@@ -512,7 +750,9 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
           {/* Mobile menu trigger */}
           <button
             type="button"
-            className={`mobile-menu-button ${menuOpen ? "is-open" : ""}`}
+            className={`mobile-menu-button ${
+              menuOpen ? "is-open" : ""
+            }`}
             onClick={() => setMenuOpen((open) => !open)}
             aria-label={menuOpen ? "Close menu" : "Open menu"}
             aria-expanded={menuOpen}
@@ -600,7 +840,9 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
                 <div className="mobile-menu-appearance">
                   <div className="mobile-appearance-heading">
                     <span>APPEARANCE</span>
-                    <span>{currentTheme.label.toUpperCase()} MODE</span>
+                    <span>
+                      {currentTheme.label.toUpperCase()} MODE
+                    </span>
                   </div>
 
                   <div
@@ -619,11 +861,17 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
                           className={`mobile-appearance-option ${
                             selected ? "selected" : ""
                           }`}
-                          onClick={() => selectTheme(option.value)}
+                          onClick={() =>
+                            selectTheme(option.value)
+                          }
                           aria-pressed={selected}
                         >
-                          <OptionIcon size={15} strokeWidth={1.8} />
+                          <OptionIcon
+                            size={15}
+                            strokeWidth={1.8}
+                          />
                           <span>{option.label}</span>
+
                           {selected && (
                             <Check
                               className="mobile-appearance-check"
@@ -635,6 +883,93 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
                       );
                     })}
                   </div>
+                </div>
+
+                {/* Mobile shopping currency selector */}
+                <div className="mobile-currency-section">
+                  <div className="mobile-currency-heading">
+                    <div>
+                      <span className="mobile-currency-eyebrow">
+                        PERSONALISE YOUR SHOPPING
+                      </span>
+
+                      <h3>Shopping currency</h3>
+
+                      <p>
+                        Choose how product prices are displayed
+                        throughout AVELUNE.
+                      </p>
+                    </div>
+
+                    <span className="mobile-currency-current-symbol">
+                      {currentCurrency.symbol}
+                    </span>
+                  </div>
+
+                  <div
+                    className="mobile-currency-options"
+                    role="group"
+                    aria-label="Choose shopping currency"
+                  >
+                    {currencyOptions.map((option) => {
+                      const selected =
+                        selectedCurrency === option.value;
+
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          className={`mobile-currency-option ${
+                            selected ? "selected" : ""
+                          }`}
+                          disabled={currencySaving}
+                          onClick={() =>
+                            handleCurrencyChange(option.value)
+                          }
+                          aria-pressed={selected}
+                        >
+                          <span className="mobile-currency-option-symbol">
+                            {option.symbol}
+                          </span>
+
+                          <span className="mobile-currency-option-copy">
+                            <strong>{option.value}</strong>
+                            <span>{option.name}</span>
+                          </span>
+
+                          <span className="mobile-currency-option-check">
+                            {selected && (
+                              <Check
+                                size={15}
+                                strokeWidth={2.2}
+                              />
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <p className="mobile-currency-disclaimer">
+                    Your selected currency changes how prices are
+                    displayed. Your actual payment currency is
+                    confirmed at checkout.
+                  </p>
+
+                  {currencySaving && (
+                    <span className="mobile-currency-status">
+                      Updating your shopping currency...
+                    </span>
+                  )}
+
+                  {currencyError && (
+                    <span
+                      className="currency-error"
+                      role="status"
+                    >
+                      {currencyError}
+                    </span>
+                  )}
                 </div>
 
                 <div className="mobile-menu-footer">
@@ -691,7 +1026,9 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
                   autoFocus
                   placeholder="What are you looking for?"
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) =>
+                    setSearch(event.target.value)
+                  }
                 />
 
                 <button type="submit" aria-label="Submit search">
@@ -770,84 +1107,102 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
               ) : (
                 <div className="cart-filled-state">
                   <div className="cart-items">
-                    {items.map((item) => (
-                      <div className="cart-item" key={item.variantId}>
-                        {item.imagePath ? (
-                          <Image
-                            src={item.imagePath}
-                            alt={item.name}
-                            width={100}
-                            height={130}
-                            className="cart-item-image"
-                          />
-                        ) : (
-                          <div className="cart-item-image cart-item-image-placeholder" />
-                        )}
+                    {items.map((item) => {
+                      const convertedUnitPrice =
+                        safelyConvertCurrency(
+                          Number(item.unitPrice),
+                          item.currency || "USD",
+                          cartCurrency,
+                          exchangeRates,
+                        );
 
-                        <div className="cart-item-information">
-                          <span className="cart-item-collection">
-                            {item.collectionName}
-                          </span>
+                      return (
+                        <div
+                          className="cart-item"
+                          key={item.variantId}
+                        >
+                          {item.imagePath ? (
+                            <Image
+                              src={item.imagePath}
+                              alt={item.name}
+                              width={100}
+                              height={130}
+                              className="cart-item-image"
+                            />
+                          ) : (
+                            <div className="cart-item-image cart-item-image-placeholder" />
+                          )}
 
-                          <h3>{item.name}</h3>
+                          <div className="cart-item-information">
+                            <span className="cart-item-collection">
+                              {item.collectionName}
+                            </span>
 
-                          <p>
-                            {[item.size, item.color]
-                              .filter(Boolean)
-                              .join(" / ") || "One size"}
-                          </p>
+                            <h3>{item.name}</h3>
 
-                          <span className="cart-item-price">
-                            {formatPrice(
-                              Number(item.unitPrice),
-                              item.currency,
-                            )}
-                          </span>
+                            <p>
+                              {[item.size, item.color]
+                                .filter(Boolean)
+                                .join(" / ") || "One size"}
+                            </p>
 
-                          <div className="cart-item-controls">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateQuantity(
-                                  item.variantId,
-                                  item.quantity - 1,
-                                )
-                              }
-                              disabled={item.quantity <= 1}
-                              aria-label={`Decrease quantity of ${item.name}`}
-                            >
-                              −
-                            </button>
+                            <span className="cart-item-price">
+                              {convertedUnitPrice === null
+                                ? "Price unavailable"
+                                : formatPrice(
+                                    convertedUnitPrice,
+                                    cartCurrency,
+                                  )}
+                            </span>
 
-                            <span>{item.quantity}</span>
+                            <div className="cart-item-controls">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateQuantity(
+                                    item.variantId,
+                                    item.quantity - 1,
+                                  )
+                                }
+                                disabled={item.quantity <= 1}
+                                aria-label={`Decrease quantity of ${item.name}`}
+                              >
+                                −
+                              </button>
 
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateQuantity(
-                                  item.variantId,
-                                  item.quantity + 1,
-                                )
-                              }
-                              disabled={
-                                item.quantity >= item.availableQuantity
-                              }
-                              aria-label={`Increase quantity of ${item.name}`}
-                            >
-                              +
-                            </button>
+                              <span>{item.quantity}</span>
 
-                            <button
-                              type="button"
-                              className="cart-item-remove"
-                              onClick={() => removeItem(item.variantId)}
-                            >
-                              REMOVE
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateQuantity(
+                                    item.variantId,
+                                    item.quantity + 1,
+                                  )
+                                }
+                                disabled={
+                                  item.quantity >=
+                                  item.availableQuantity
+                                }
+                                aria-label={`Increase quantity of ${item.name}`}
+                              >
+                                +
+                              </button>
+
+                              <button
+                                type="button"
+                                className="cart-item-remove"
+                                onClick={() =>
+                                  removeItem(item.variantId)
+                                }
+                              >
+                                REMOVE
+                              </button>
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   <div className="cart-summary">
@@ -855,11 +1210,27 @@ function HeaderContent({ settings }: { settings: StorefrontSettings }) {
                       <span>SUBTOTAL</span>
 
                       <strong>
-                        {formatPrice(subtotal, cartCurrency)}
+                        {safeConvertedSubtotal === null
+                          ? "Price unavailable"
+                          : formatPrice(
+                              safeConvertedSubtotal,
+                              cartCurrency,
+                            )}
                       </strong>
                     </div>
 
-                    <p>Shipping and taxes calculated at checkout.</p>
+                    <p className="cart-display-currency-note">
+                      Your cart prices are displayed in{" "}
+                      <strong>
+                        {currentCurrency.name} ({currentCurrency.value})
+                      </strong>
+                      . Your payment currency will be confirmed
+                      at checkout.
+                    </p>
+
+                    <p>
+                      Shipping and taxes calculated at checkout.
+                    </p>
 
                     <Link
                       href="/checkout"
@@ -902,10 +1273,18 @@ function HeaderFallback() {
 
 export default function Header({
   settings = fallbackSettings,
+  exchangeRates,
+  displayCurrency,
 }: HeaderProps) {
   return (
     <Suspense fallback={<HeaderFallback />}>
-      <HeaderContent settings={settings} />
+      <HeaderContent
+        settings={settings}
+        exchangeRates={exchangeRates}
+        displayCurrency={displayCurrency}
+      />
     </Suspense>
   );
 }
+
+

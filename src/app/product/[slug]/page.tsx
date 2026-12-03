@@ -13,15 +13,11 @@ import ProductReviews from "@/components/storefront/ProductReviews";
 
 import { getProductBySlug } from "@/lib/storefront";
 import { getStorefrontSettings } from "@/lib/store-settings";
+import { getStoreExchangeRates } from "@/lib/exchange-rate";
+import { getCustomerCurrencyContext } from "@/lib/store-currency";
 import { getApprovedProductReviews } from "@/lib/product-reviews";
 
 import "@/components/storefront/product-reviews.css";
-
-/* =========================================================
-   ALLOW BLOCKING STOREFRONT DATA ACCESS
-========================================================= */
-
-export const instant = false;
 
 type ProductPageProps = {
   params: Promise<{
@@ -29,29 +25,30 @@ type ProductPageProps = {
   }>;
 };
 
-/* =========================================================
-   PRODUCT CONTENT
-========================================================= */
-
 async function ProductContent({ params }: ProductPageProps) {
   const { slug } = await params;
 
-  const [product, settings] = await Promise.all([
+  const [
+    product,
+    settings,
+    exchangeRates,
+    currencyContext,
+  ] = await Promise.all([
     getProductBySlug(slug),
     getStorefrontSettings(),
+    getStoreExchangeRates(),
+    getCustomerCurrencyContext(),
   ]);
 
   if (!product) {
     notFound();
   }
 
-  const [reviews] = await Promise.all([
-    getApprovedProductReviews(product.sku),
-  ]);
+  const reviews = await getApprovedProductReviews(product.sku);
 
   const cartImage =
     product.images.find(
-      (image) => image.viewType === "front",
+      (image) => image.viewType === "front"
     ) ??
     product.images[0] ??
     null;
@@ -60,7 +57,11 @@ async function ProductContent({ params }: ProductPageProps) {
     <main className="site-shell">
       <AnnouncementBar />
 
-      <Header settings={settings} />
+      <Header
+        settings={settings}
+        exchangeRates={exchangeRates}
+        displayCurrency={currencyContext.displayCurrency}
+      />
 
       <section className="product-page">
         <div className="product-breadcrumb">
@@ -92,10 +93,11 @@ async function ProductContent({ params }: ProductPageProps) {
             }}
             imagePath={cartImage?.imagePath ?? null}
             fallbackCurrency={settings.currency_code}
+            exchangeRates={exchangeRates}
+            displayCurrency={currencyContext.displayCurrency}
           />
         </div>
 
-        {/* CUSTOMER REVIEWS */}
         <ProductReviews
           productSku={product.sku}
           reviews={reviews}
@@ -131,18 +133,12 @@ async function ProductContent({ params }: ProductPageProps) {
             </span>
           </div>
         </div>
-
       </section>
 
       <Footer settings={settings} />
     </main>
   );
 }
-
-/* =========================================================
-   PRODUCT LOADING STATE
-   No database requests inside the fallback
-========================================================= */
 
 function ProductLoading() {
   return (
@@ -167,11 +163,9 @@ function ProductLoading() {
   );
 }
 
-/* =========================================================
-   PRODUCT PAGE
-========================================================= */
-
-export default function ProductPage({ params }: ProductPageProps) {
+export default function ProductPage({
+  params,
+}: ProductPageProps) {
   return (
     <Suspense fallback={<ProductLoading />}>
       <ProductContent params={params} />

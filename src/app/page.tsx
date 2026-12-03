@@ -2,6 +2,12 @@
 import { Suspense } from "react";
 
 import AnnouncementBar from "@/components/layout/AnnouncementBar";
+import {
+  getStoreExchangeRates,
+} from "@/lib/exchange-rate";
+import {
+  getCustomerCurrencyContext,
+} from "@/lib/store-currency";
 import Header from "@/components/layout/Header";
 import Hero from "@/components/home/Hero";
 import BrandStatement from "@/components/home/BrandStatement";
@@ -43,13 +49,22 @@ function CollectionLoading() {
 }
 
 export default async function HomePage() {
-  const settings = await getStorefrontSettings();
+  const [settings, exchangeRates, currencyContext] =
+    await Promise.all([
+      getStorefrontSettings(),
+      getStoreExchangeRates(),
+      getCustomerCurrencyContext(),
+    ]);
 
   return (
     <main id="top" className="site-shell">
       <AnnouncementBar />
 
-      <Header settings={settings} />
+      <Header
+        settings={settings}
+        exchangeRates={exchangeRates}
+        displayCurrency={currencyContext.displayCurrency}
+      />
 
       <Hero />
 

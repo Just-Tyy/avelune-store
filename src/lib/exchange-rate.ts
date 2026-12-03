@@ -1,19 +1,14 @@
 
 import { sql } from "@/lib/db";
 
-export type StoreExchangeRate = {
-  baseCurrency: string;
-  quoteCurrency: string;
-  referenceRate: number;
-  bufferPercent: number;
-  effectiveRate: number;
-  source: string;
-  sourceUrl: string | null;
-  sourcePublishedAt: string | null;
-  fetchedAt: string;
-  manualOverride: boolean;
-  manualOverrideNote: string | null;
-};
+import type { StoreExchangeRate } from "@/lib/currency-conversion";
+
+export {
+  convertCurrency,
+  convertToNGN,
+} from "@/lib/currency-conversion";
+
+export type { StoreExchangeRate } from "@/lib/currency-conversion";
 
 type ExchangeRateRow = {
   base_currency: string;
@@ -29,7 +24,53 @@ type ExchangeRateRow = {
   manual_override_note: string | null;
 };
 
-export async function getStoreExchangeRate(): Promise<StoreExchangeRate> {
+function normalizeCurrency(currency: string): string {
+  return currency.trim().toUpperCase();
+}
+
+function mapExchangeRateRow(
+  row: ExchangeRateRow,
+): StoreExchangeRate {
+  const referenceRate = Number(row.reference_rate);
+  const bufferPercent = Number(row.buffer_percent);
+  const effectiveRate = Number(row.effective_rate);
+
+  if (
+    !Number.isFinite(referenceRate) ||
+    referenceRate <= 0 ||
+    !Number.isFinite(bufferPercent) ||
+    bufferPercent < 0 ||
+    bufferPercent > 100 ||
+    !Number.isFinite(effectiveRate) ||
+    effectiveRate <= 0
+  ) {
+    throw new Error(
+      `The saved exchange rate for ${row.base_currency}/${row.quote_currency} is invalid.`,
+    );
+  }
+
+  return {
+    baseCurrency: normalizeCurrency(row.base_currency),
+    quoteCurrency: normalizeCurrency(row.quote_currency),
+    referenceRate,
+    bufferPercent,
+    effectiveRate,
+    source: row.source,
+    sourceUrl: row.source_url,
+    sourcePublishedAt: row.source_published_at,
+    fetchedAt: new Date(row.fetched_at).toISOString(),
+    manualOverride: row.manual_override,
+    manualOverrideNote: row.manual_override_note,
+  };
+}
+
+export async function getStoreExchangeRate(
+  baseCurrency = "USD",
+  quoteCurrency = "NGN",
+): Promise<StoreExchangeRate> {
+  const base = normalizeCurrency(baseCurrency);
+  const quote = normalizeCurrency(quoteCurrency);
+
   const rows = await sql`
     SELECT
       base_currency,
@@ -44,77 +85,43 @@ export async function getStoreExchangeRate(): Promise<StoreExchangeRate> {
       manual_override,
       manual_override_note
     FROM public.store_exchange_rates
-    WHERE id = 1
+    WHERE base_currency = ${base}
+      AND quote_currency = ${quote}
     LIMIT 1
   `;
 
   if (!rows.length) {
-    throw new Error("The store exchange rate has not been configured.");
-  }
-
-  const row = rows[0] as unknown as ExchangeRateRow;
-
-  const referenceRate = Number(row.reference_rate);
-  const bufferPercent = Number(row.buffer_percent);
-  const effectiveRate = Number(row.effective_rate);
-
-  if (
-    !Number.isFinite(referenceRate) ||
-    referenceRate <= 0 ||
-    !Number.isFinite(bufferPercent) ||
-    bufferPercent < 0 ||
-    !Number.isFinite(effectiveRate) ||
-    effectiveRate <= 0
-  ) {
-    throw new Error("The saved store exchange rate is invalid.");
-  }
-
-  return {
-    baseCurrency: row.base_currency,
-    quoteCurrency: row.quote_currency,
-    referenceRate,
-    bufferPercent,
-    effectiveRate,
-    source: row.source,
-    sourceUrl: row.source_url,
-    sourcePublishedAt: row.source_published_at,
-    fetchedAt: new Date(row.fetched_at).toISOString(),
-    manualOverride: row.manual_override,
-    manualOverrideNote: row.manual_override_note,
-  };
-}
-
-/**
- * Converts a source-currency amount into NGN.
- * The original product price is never modified.
- */
-export function convertToNGN(
-  amount: number,
-  sourceCurrency: string,
-  exchangeRate: StoreExchangeRate
-): number {
-  if (!Number.isFinite(amount) || amount < 0) {
-    throw new Error("Invalid amount supplied for currency conversion.");
-  }
-
-  const currency = sourceCurrency.trim().toUpperCase();
-
-  if (currency === "NGN") {
-    return Math.round((amount + Number.EPSILON) * 100) / 100;
-  }
-
-  if (
-    currency === exchangeRate.baseCurrency &&
-    exchangeRate.quoteCurrency === "NGN"
-  ) {
-    return (
-      Math.round(
-        (amount * exchangeRate.effectiveRate + Number.EPSILON) * 100
-      ) / 100
+    throw new Error(
+      `The store exchange rate for ${base} to ${quote} has not been configured.`,
     );
   }
 
-  throw new Error(
-    `Currency conversion from ${currency} to NGN is not supported.`
+  return mapExchangeRateRow(
+    rows[0] as unknown as ExchangeRateRow,
+  );
+}
+
+export async function getStoreExchangeRates(): Promise<
+  StoreExchangeRate[]
+> {
+  const rows = await sql`
+    SELECT
+      base_currency,
+      quote_currency,
+      reference_rate::text,
+      buffer_percent::text,
+      effective_rate::text,
+      source,
+      source_url,
+      source_published_at::text,
+      fetched_at,
+      manual_override,
+      manual_override_note
+    FROM public.store_exchange_rates
+    ORDER BY base_currency, quote_currency
+  `;
+
+  return (rows as unknown as ExchangeRateRow[]).map(
+    mapExchangeRateRow,
   );
 }

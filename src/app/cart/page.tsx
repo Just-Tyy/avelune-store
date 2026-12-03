@@ -1,20 +1,25 @@
 
 import CartPageContent from "@/components/cart/CartPageContent";
+
 import { getStorefrontSettings } from "@/lib/store-settings";
-import { getStoreExchangeRate } from "@/lib/exchange-rate";
+import { getStoreExchangeRates } from "@/lib/exchange-rate";
+import { getCustomerCurrencyContext } from "@/lib/store-currency";
 
 export const instant = false;
 
 export default async function CartPage() {
-  const [settings, exchangeRate] = await Promise.all([
-    getStorefrontSettings(),
-    getStoreExchangeRate(),
-  ]);
+  const [settings, exchangeRates, currencyContext] =
+    await Promise.all([
+      getStorefrontSettings(),
+      getStoreExchangeRates(),
+      getCustomerCurrencyContext(),
+    ]);
 
   return (
     <CartPageContent
       settings={settings}
-      exchangeRate={exchangeRate}
+      exchangeRates={exchangeRates}
+      displayCurrency={currencyContext.displayCurrency}
     />
   );
 }

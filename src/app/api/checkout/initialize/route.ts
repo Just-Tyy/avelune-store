@@ -163,11 +163,11 @@ export async function POST(request: NextRequest) {
           source_published_at,
           fetched_at
         FROM public.store_exchange_rates
-        WHERE id = 1
-          AND base_currency = 'USD'
+        WHERE base_currency = 'USD'
           AND quote_currency = 'NGN'
           AND reference_rate > 0
           AND effective_rate > 0
+        LIMIT 1
       ),
 
       locked_inventory AS MATERIALIZED (

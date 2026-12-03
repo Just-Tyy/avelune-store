@@ -2,7 +2,11 @@
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import ContactEnquiryForm from "@/components/contact/ContactEnquiryForm";
+
 import { getStorefrontSettings } from "@/lib/store-settings";
+import { getStoreExchangeRates } from "@/lib/exchange-rate";
+import { getCustomerCurrencyContext } from "@/lib/store-currency";
+
 import styles from "./contact.module.css";
 
 export const instant = false;
@@ -81,14 +85,23 @@ function createWhatsAppLink(phone: string) {
 }
 
 export default async function ContactPage() {
-  const settings = await getStorefrontSettings();
+  const [settings, exchangeRates, currencyContext] =
+    await Promise.all([
+      getStorefrontSettings(),
+      getStoreExchangeRates(),
+      getCustomerCurrencyContext(),
+    ]);
 
   const email = settings.support_email?.trim() || DEFAULT_EMAIL;
   const whatsapp = settings.support_phone?.trim() || DEFAULT_WHATSAPP;
 
   return (
     <div className={styles.page}>
-      <Header settings={settings} />
+      <Header
+        settings={settings}
+        exchangeRates={exchangeRates}
+        displayCurrency={currencyContext.displayCurrency}
+      />
 
       <main id="top" className={styles.main}>
         <section className={styles.hero}>
@@ -206,7 +219,7 @@ export default async function ContactPage() {
 
             <div className={styles.enquiryNote}>
               <span>PERSONAL ENQUIRIES</span>
-              <span>PRODUCT & ORDER SUPPORT</span>
+              <span>PRODUCT &amp; ORDER SUPPORT</span>
               <span>CUSTOM MEASUREMENT QUESTIONS</span>
             </div>
           </div>

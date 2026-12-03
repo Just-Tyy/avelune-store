@@ -5,10 +5,17 @@ import { useEffect, useRef, useState } from "react";
 
 import { useCart } from "@/components/cart/CartProvider";
 import type { ProductVariant } from "@/lib/storefront";
+import {
+  convertCurrency,
+  type StoreExchangeRate,
+} from "@/lib/currency-conversion";
+import type { DisplayCurrency } from "@/lib/store-currency";
 
 type ProductPurchasePanelProps = {
   imagePath: string | null;
   fallbackCurrency: string;
+  exchangeRates: StoreExchangeRate[];
+  displayCurrency: DisplayCurrency;
   product: {
     sku: string;
     name: string;
@@ -23,10 +30,49 @@ type ProductPurchasePanelProps = {
   };
 };
 
+type CartCurrency = "NGN" | "USD" | "GBP" | "EUR";
+
+const SUPPORTED_CURRENCIES: CartCurrency[] = [
+  "NGN",
+  "USD",
+  "GBP",
+  "EUR",
+];
+
+function formatPrice(price: number, currency: string) {
+  if (!Number.isFinite(price)) {
+    return "Price unavailable";
+  }
+
+  try {
+    return new Intl.NumberFormat("en", {
+      style: "currency",
+      currency,
+      currencyDisplay: "narrowSymbol",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(price);
+  } catch {
+    return `${currency} ${price.toFixed(2)}`;
+  }
+}
+
+function normalizeCurrency(value: string): CartCurrency | null {
+  const normalized = value.trim().toUpperCase();
+
+  return SUPPORTED_CURRENCIES.includes(
+    normalized as CartCurrency
+  )
+    ? (normalized as CartCurrency)
+    : null;
+}
+
 export default function ProductPurchasePanel({
   product,
   imagePath,
   fallbackCurrency,
+  exchangeRates,
+  displayCurrency,
 }: ProductPurchasePanelProps) {
   const [selectedVariantId, setSelectedVariantId] =
     useState<string | null>(null);
@@ -47,13 +93,13 @@ export default function ProductPurchasePanel({
 
   const selectedVariant =
     product.variants.find(
-      (variant) => variant.id === selectedVariantId,
+      (variant) => variant.id === selectedVariantId
     ) ?? null;
 
   const isInCart =
     selectedVariant !== null &&
     items.some(
-      (item) => item.variantId === selectedVariant.id,
+      (item) => item.variantId === selectedVariant.id
     );
 
   useEffect(() => {
@@ -71,7 +117,7 @@ export default function ProductPurchasePanel({
       setCartMessage(
         isInCart
           ? "This piece has been added to your cart."
-          : "This piece has been removed from your cart.",
+          : "This piece has been removed from your cart."
       );
     }
 
@@ -82,11 +128,15 @@ export default function ProductPurchasePanel({
     };
   }, [isLoaded, selectedVariantId, isInCart]);
 
+  // Keep the original database price for cart and checkout.
   const price =
     selectedVariant?.priceOverride ?? product.basePrice;
 
-  const currency =
-    product.currency?.trim() || fallbackCurrency.trim();
+  const rawCurrency =
+    product.currency?.trim() ||
+    fallbackCurrency.trim();
+
+  const currency = normalizeCurrency(rawCurrency);
 
   const numericPrice =
     price !== null && price.trim() !== ""
@@ -94,49 +144,84 @@ export default function ProductPurchasePanel({
       : NaN;
 
   const hasValidPrice =
-    Number.isFinite(numericPrice) && numericPrice >= 0;
+    Number.isFinite(numericPrice) &&
+    numericPrice > 0;
+
+  // Convert only the customer-facing displayed amount.
+  // Never replace the original source price in the cart.
+  let convertedPrice: number | null = null;
+
+  if (hasValidPrice && currency) {
+    try {
+      const result = convertCurrency(
+        numericPrice,
+        currency,
+        displayCurrency,
+        exchangeRates
+      );
+
+      if (
+        Number.isFinite(result) &&
+        result > 0
+      ) {
+        convertedPrice = result;
+      }
+    } catch {
+      convertedPrice = null;
+    }
+  }
+
+  const conversionAvailable =
+    convertedPrice !== null;
+
 
   const formattedPrice =
-    hasValidPrice && currency
-      ? (() => {
-          try {
-            return new Intl.NumberFormat("en", {
+    !hasValidPrice || !Number.isFinite(numericPrice)
+      ? "Price available soon"
+      : conversionAvailable &&
+          Number.isFinite(convertedPrice)
+        ? new Intl.NumberFormat("en", {
+            style: "currency",
+            currency: displayCurrency,
+            maximumFractionDigits: 2,
+          }).format(Number(convertedPrice))
+        : currency
+          ? new Intl.NumberFormat("en", {
               style: "currency",
               currency,
               maximumFractionDigits: 2,
-            }).format(numericPrice);
-          } catch {
-            return `${currency} ${price}`;
-          }
-        })()
-      : price
-        ? `${currency} ${price}`.trim()
-        : "Price available soon";
+            }).format(numericPrice)
+          : "Price available soon";
 
   const hasVariants = product.variants.length > 0;
 
   const isAvailable =
     selectedVariant !== null &&
     selectedVariant.isActive &&
-    selectedVariant.availableQuantity > 0;
+    Number(selectedVariant.availableQuantity) > 0;
 
   const canAddToCart =
     selectedVariant !== null &&
     isAvailable &&
     hasValidPrice &&
-    currency.length > 0;
+    currency !== null;
 
-  const productDescription = product.description?.trim() || "";
-  const materialInformation = product.materialDetails?.trim() || "";
+  const productDescription =
+    product.description?.trim() || "";
 
-  const getVariantStockLabel = (variant: ProductVariant) => {
+  const materialInformation =
+    product.materialDetails?.trim() || "";
+
+  const getVariantStockLabel = (
+    variant: ProductVariant
+  ) => {
     if (!variant.isActive) {
       return "Unavailable";
     }
 
     const quantity = Math.max(
       0,
-      Number(variant.availableQuantity) || 0,
+      Number(variant.availableQuantity) || 0
     );
 
     if (quantity === 0) {
@@ -150,12 +235,17 @@ export default function ProductPurchasePanel({
     return `${quantity} available`;
   };
 
-  const getVariantStockClass = (variant: ProductVariant) => {
-    if (!variant.isActive || variant.availableQuantity <= 0) {
+  const getVariantStockClass = (
+    variant: ProductVariant
+  ) => {
+    if (
+      !variant.isActive ||
+      Number(variant.availableQuantity) <= 0
+    ) {
       return "out-of-stock";
     }
 
-    if (variant.availableQuantity <= 3) {
+    if (Number(variant.availableQuantity) <= 3) {
       return "low-stock";
     }
 
@@ -163,7 +253,12 @@ export default function ProductPurchasePanel({
   };
 
   const handleAddToCart = () => {
-    if (!selectedVariant || !canAddToCart || price === null) {
+    if (
+      !selectedVariant ||
+      !canAddToCart ||
+      price === null ||
+      !currency
+    ) {
       return;
     }
 
@@ -176,8 +271,11 @@ export default function ProductPurchasePanel({
       collectionName: product.collectionName,
       size: selectedVariant.size,
       color: selectedVariant.color,
+
+      // Original source price — never the converted display price.
       unitPrice: price,
       currency,
+
       imagePath,
       availableQuantity: selectedVariant.availableQuantity,
       quantity: 1,
@@ -185,7 +283,11 @@ export default function ProductPurchasePanel({
 
     if (!added) {
       setCartMessage(
-        "Unable to add this item. Please check your cart currency and available stock.",
+        "Unable to add this item. Please check your cart and available stock."
+      );
+    } else {
+      setCartMessage(
+        "This piece has been added to your cart."
       );
     }
   };
@@ -213,6 +315,13 @@ export default function ProductPurchasePanel({
       <p className="product-price">
         {formattedPrice}
       </p>
+
+      {!conversionAvailable && hasValidPrice && (
+        <p className="product-purchase-note" role="status">
+          Showing the original {currency} price. The selected
+          display currency is temporarily unavailable.
+        </p>
+      )}
 
       <div className="product-information-divider" />
 
@@ -263,7 +372,7 @@ export default function ProductPurchasePanel({
 
               const isVariantAvailable =
                 variant.isActive &&
-                variant.availableQuantity > 0;
+                Number(variant.availableQuantity) > 0;
 
               const stockLabel =
                 getVariantStockLabel(variant);

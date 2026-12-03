@@ -30,7 +30,14 @@ export type CartItem = {
 type CartContextValue = {
   items: CartItem[];
   itemCount: number;
+
+  // Only meaningful when the cart contains one currency.
+  // Returns zero for mixed-currency carts.
   subtotal: number;
+
+  // Correct subtotals grouped by original product currency.
+  subtotalByCurrency: Record<string, number>;
+
   isLoaded: boolean;
   addItem: (item: CartItem) => boolean;
   updateQuantity: (variantId: string, quantity: number) => void;
@@ -41,6 +48,10 @@ type CartContextValue = {
 const CartContext = createContext<CartContextValue | undefined>(undefined);
 
 const CART_STORAGE_KEY = "avelune-cart";
+
+function normalizeCurrency(currency: string): string {
+  return currency.trim().toUpperCase();
+}
 
 function isValidCartItem(value: unknown): value is CartItem {
   if (!value || typeof value !== "object") return false;
@@ -77,21 +88,13 @@ function restoreCart(value: unknown): CartItem[] {
   if (!Array.isArray(value)) return [];
 
   const restored: CartItem[] = [];
-  let cartCurrency: string | null = null;
 
   for (const entry of value) {
     if (!isValidCartItem(entry)) continue;
 
-    const currency = entry.currency.toUpperCase();
-
-    // Keep the cart in one currency to prevent incorrect totals.
-    if (cartCurrency && currency !== cartCurrency) continue;
-
-    cartCurrency = currency;
-
     const item: CartItem = {
       ...entry,
-      currency,
+      currency: normalizeCurrency(entry.currency),
       availableQuantity: Math.floor(entry.availableQuantity),
       quantity: Math.min(
         Math.floor(entry.quantity),
@@ -107,6 +110,9 @@ function restoreCart(value: unknown): CartItem[] {
 
     if (existingIndex >= 0) {
       const existing = restored[existingIndex];
+
+      // A product variant must retain its original source currency.
+      if (existing.currency !== item.currency) continue;
 
       restored[existingIndex] = {
         ...item,
@@ -127,7 +133,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
 
-  // Keep the latest cart available to synchronous cart operations.
   const itemsRef = useRef<CartItem[]>([]);
 
   const commitItems = useCallback((nextItems: CartItem[]) => {
@@ -135,7 +140,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setItems(nextItems);
   }, []);
 
-  // Restore the cart after the component mounts in the browser.
+  // Restore saved cart after mounting.
   useEffect(() => {
     let restoredItems: CartItem[] = [];
 
@@ -147,7 +152,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
         restoredItems = restoreCart(parsed);
       }
     } catch {
-      // Storage may be unavailable or the saved data may be invalid.
       try {
         localStorage.removeItem(CART_STORAGE_KEY);
       } catch {
@@ -163,14 +167,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return () => cancelAnimationFrame(frame);
   }, [commitItems]);
 
-  // Persist cart changes only after the initial restore.
+  // Persist changes after the initial restore.
   useEffect(() => {
     if (!hasLoaded) return;
 
     try {
       localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
     } catch {
-      // The cart remains usable for the current session.
+      // The cart remains usable for this session.
     }
   }, [items, hasLoaded]);
 
@@ -179,15 +183,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       if (!isValidCartItem(newItem)) return false;
 
       const currentItems = itemsRef.current;
-      const currency = newItem.currency.toUpperCase();
-
-      // Do not mix different currencies in one cart.
-      if (
-        currentItems.length > 0 &&
-        currentItems[0].currency.toUpperCase() !== currency
-      ) {
-        return false;
-      }
+      const currency = normalizeCurrency(newItem.currency);
 
       const availableQuantity = Math.floor(newItem.availableQuantity);
       const requestedQuantity = Math.min(
@@ -195,7 +191,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
         availableQuantity
       );
 
-      if (availableQuantity < 1 || requestedQuantity < 1) return false;
+      if (availableQuantity < 1 || requestedQuantity < 1) {
+        return false;
+      }
 
       const existingItem = currentItems.find(
         (item) => item.variantId === newItem.variantId
@@ -204,26 +202,31 @@ export function CartProvider({ children }: { children: ReactNode }) {
       let nextItems: CartItem[];
 
       if (existingItem) {
+        // Never allow the same variant to change its original currency.
+        if (existingItem.currency !== currency) {
+          return false;
+        }
+
         const nextQuantity = Math.min(
           existingItem.quantity + requestedQuantity,
           availableQuantity
         );
 
-        // Nothing can be added if the item is already at its stock limit.
-        if (nextQuantity <= existingItem.quantity) return false;
+        if (nextQuantity <= existingItem.quantity) {
+          return false;
+        }
 
         nextItems = currentItems.map((item) =>
           item.variantId === newItem.variantId
             ? {
                 ...item,
-                ...newItem,
-                currency,
                 quantity: nextQuantity,
                 availableQuantity,
               }
             : item
         );
       } else {
+        // Different products may have different original currencies.
         nextItems = [
           ...currentItems,
           {
@@ -284,10 +287,27 @@ export function CartProvider({ children }: { children: ReactNode }) {
     0
   );
 
-  const subtotal = items.reduce(
-    (total, item) => total + Number(item.unitPrice) * item.quantity,
-    0
+  // Calculate independent subtotals in each product's original currency.
+  const subtotalByCurrency = items.reduce<Record<string, number>>(
+    (totals, item) => {
+      const currency = normalizeCurrency(item.currency);
+      const lineTotal = Number(item.unitPrice) * item.quantity;
+
+      totals[currency] = (totals[currency] || 0) + lineTotal;
+
+      return totals;
+    },
+    {}
   );
+
+  // Backward compatibility for existing single-currency consumers.
+  // Never add unlike currencies together.
+  const currencies = Object.keys(subtotalByCurrency);
+
+  const subtotal =
+    currencies.length === 1
+      ? subtotalByCurrency[currencies[0]]
+      : 0;
 
   return (
     <CartContext.Provider
@@ -295,6 +315,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         items,
         itemCount,
         subtotal,
+        subtotalByCurrency,
         isLoaded: hasLoaded,
         addItem,
         updateQuantity,
@@ -316,3 +337,4 @@ export function useCart() {
 
   return context;
 }
+

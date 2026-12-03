@@ -6,47 +6,38 @@ import Image from "next/image";
 import Link from "next/link";
 
 import type { Product } from "@/lib/storefront";
+import {
+  convertCurrency,
+  type StoreExchangeRate,
+} from "@/lib/currency-conversion";
+import type { DisplayCurrency } from "@/lib/store-currency";
 
 type ShopProductCardProps = {
   product: Product;
   index: number;
   fallbackCurrency: string;
+  exchangeRates: StoreExchangeRate[];
+  displayCurrency: DisplayCurrency;
 };
 
 function formatPrice(
-  price: string | null,
-  currency: string | null,
+  price: number | null,
+  currency: string,
 ) {
-  if (!price) return "Price available soon";
-
-  const amount = Number(price);
-
-  if (!Number.isFinite(amount)) {
-    return `${currency?.trim() || ""} ${price}`.trim();
-  }
-
-  const normalizedCurrency = currency?.trim().toUpperCase();
-
-  if (!normalizedCurrency) {
-    return amount.toLocaleString("en-NG", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
+  if (price === null || !Number.isFinite(price)) {
+    return "Price available soon";
   }
 
   try {
-    return new Intl.NumberFormat("en-NG", {
+    return new Intl.NumberFormat("en", {
       style: "currency",
-      currency: normalizedCurrency,
+      currency,
       currencyDisplay: "narrowSymbol",
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
-    }).format(amount);
+    }).format(price);
   } catch {
-    return `${normalizedCurrency} ${amount.toLocaleString("en-NG", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`;
+    return `${currency} ${price.toFixed(2)}`;
   }
 }
 
@@ -79,6 +70,8 @@ export default function ShopProductCard({
   product,
   index,
   fallbackCurrency,
+  exchangeRates,
+  displayCurrency,
 }: ShopProductCardProps) {
   const [isEngaged, setIsEngaged] = useState(false);
   const [activeImage, setActiveImage] = useState(0);
@@ -125,8 +118,44 @@ export default function ShopProductCard({
     setActiveImage(0);
   };
 
-  const displayCurrency =
-    product.currency?.trim() || fallbackCurrency.trim() || null;
+  // Preserve the original database currency and price.
+  const sourceCurrency = (
+    product.currency?.trim() ||
+    fallbackCurrency.trim() ||
+    "USD"
+  ).toUpperCase();
+
+  const sourcePrice =
+    product.basePrice !== null &&
+    product.basePrice !== undefined &&
+    product.basePrice.trim() !== ""
+      ? Number(product.basePrice)
+      : null;
+
+  // Convert only for customer-facing display.
+  // Never write the converted amount back to the product.
+  let convertedPrice: number | null = null;
+
+  if (
+    sourcePrice !== null &&
+    Number.isFinite(sourcePrice) &&
+    sourcePrice > 0
+  ) {
+    try {
+      const result = convertCurrency(
+        sourcePrice,
+        sourceCurrency,
+        displayCurrency,
+        exchangeRates,
+      );
+
+      if (Number.isFinite(result) && result > 0) {
+        convertedPrice = result;
+      }
+    } catch {
+      convertedPrice = null;
+    }
+  }
 
   return (
     <Link
@@ -223,7 +252,7 @@ export default function ShopProductCard({
         </div>
 
         <span className="shop-product-price">
-          {formatPrice(product.basePrice, displayCurrency)}
+          {formatPrice(convertedPrice, displayCurrency)}
         </span>
       </div>
 

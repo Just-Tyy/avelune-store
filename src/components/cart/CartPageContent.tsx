@@ -10,11 +10,16 @@ import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 
 import type { StorefrontSettings } from "@/lib/store-settings";
-import type { StoreExchangeRate } from "@/lib/exchange-rate";
+import {
+  convertCurrency,
+  type StoreExchangeRate,
+} from "@/lib/currency-conversion";
+import type { DisplayCurrency } from "@/lib/store-currency";
 
 type CartPageContentProps = {
   settings: StorefrontSettings;
-  exchangeRate: StoreExchangeRate;
+  exchangeRates: StoreExchangeRate[];
+  displayCurrency: DisplayCurrency;
 };
 
 type CheckoutAddress = {
@@ -28,6 +33,29 @@ type CheckoutAddress = {
   state: string;
   postalCode: string;
   country: string;
+};
+
+type CheckoutQuote = {
+  amount: number;
+  currency: "NGN";
+  exchangeRate?: number;
+  referenceRate?: number;
+  bufferPercent?: number;
+};
+
+type ConvertedCartItem = {
+  variantId: string;
+  slug: string;
+  name: string;
+  collectionName: string;
+  size: string;
+  color: string;
+  productSku: string;
+  imagePath: string;
+  quantity: number;
+  availableQuantity: number;
+  sourceCurrency: string;
+  convertedLineTotal: number | null;
 };
 
 const initialAddress: CheckoutAddress = {
@@ -44,8 +72,12 @@ const initialAddress: CheckoutAddress = {
 };
 
 function formatPrice(price: number, currency: string) {
+  if (!Number.isFinite(price)) {
+    return "Price unavailable";
+  }
+
   try {
-    return new Intl.NumberFormat("en-NG", {
+    return new Intl.NumberFormat("en", {
       style: "currency",
       currency,
       maximumFractionDigits: 2,
@@ -59,34 +91,65 @@ function roundMoney(amount: number) {
   return Math.round((amount + Number.EPSILON) * 100) / 100;
 }
 
-function convertCartPrice(
+function safelyConvertCurrency(
   amount: number,
-  currency: string,
-  exchangeRate: StoreExchangeRate
-): number {
+  sourceCurrency: string,
+  targetCurrency: DisplayCurrency,
+  exchangeRates: StoreExchangeRate[]
+): number | null {
   if (!Number.isFinite(amount) || amount < 0) {
-    throw new Error("Invalid cart item price.");
+    return null;
   }
 
-  const sourceCurrency = currency.trim().toUpperCase();
+  try {
+    const converted = convertCurrency(
+      amount,
+      sourceCurrency,
+      targetCurrency,
+      exchangeRates
+    );
 
-  if (sourceCurrency === exchangeRate.quoteCurrency) {
-    return roundMoney(amount);
+    return Number.isFinite(converted) && converted >= 0
+      ? converted
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function getOptionalNumber(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === "") {
+    return undefined;
   }
 
-  if (
-    sourceCurrency === exchangeRate.baseCurrency &&
-    exchangeRate.quoteCurrency === "NGN"
-  ) {
-    return roundMoney(amount * exchangeRate.effectiveRate);
-  }
+  const parsed = Number(value);
 
-  throw new Error(`Unsupported cart currency: ${sourceCurrency}`);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function getExchangeRate(
+  exchangeRates: StoreExchangeRate[],
+  quoteCurrency: string
+): StoreExchangeRate | undefined {
+  return exchangeRates.find(
+    (rate) =>
+      rate.baseCurrency.toUpperCase() === "USD" &&
+      rate.quoteCurrency.toUpperCase() ===
+        quoteCurrency.toUpperCase()
+  );
+}
+
+function formatRate(
+  rate: StoreExchangeRate,
+  currency: string
+) {
+  return `${formatPrice(rate.effectiveRate, currency)} / USD`;
 }
 
 export default function CartPageContent({
   settings,
-  exchangeRate,
+  exchangeRates,
+  displayCurrency,
 }: CartPageContentProps) {
   const {
     items,
@@ -105,30 +168,194 @@ export default function CartPageContent({
   const [paymentMessage, setPaymentMessage] = useState("");
   const [paymentVerified, setPaymentVerified] = useState(false);
 
-  const currency = exchangeRate.quoteCurrency;
+  const [checkoutQuote, setCheckoutQuote] =
+    useState<CheckoutQuote | null>(null);
 
-  const convertedItems = items.map((item) => {
-    const sourceCurrency = (item.currency || "USD").toUpperCase();
-    const sourceLineTotal = Number(item.unitPrice) * item.quantity;
+  const [isQuoteLoading, setIsQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState("");
+
+  const currency = displayCurrency;
+
+  // Original cart prices and currencies remain unchanged.
+  const convertedItems = items.map((item): ConvertedCartItem => {
+    const sourceCurrency = (
+      item.currency || "USD"
+    ).trim().toUpperCase();
+
+    const sourceUnitPrice = Number(item.unitPrice);
+    const sourceLineTotal = sourceUnitPrice * item.quantity;
+
+    const convertedLineTotal = safelyConvertCurrency(
+      sourceLineTotal,
+      sourceCurrency,
+      currency,
+      exchangeRates
+    );
 
     return {
-      ...item,
+      variantId: item.variantId,
+      slug: item.slug,
+      name: item.name,
+      collectionName: item.collectionName,
+      size: item.size ?? "",
+      color: item.color ?? "",
+      productSku: item.productSku ?? "",
+      imagePath: item.imagePath ?? "",
+      quantity: item.quantity,
+      availableQuantity: item.availableQuantity,
       sourceCurrency,
-      sourceLineTotal,
-      convertedLineTotal: convertCartPrice(
-        sourceLineTotal,
-        sourceCurrency,
-        exchangeRate
-      ),
+      convertedLineTotal,
     };
   });
 
-  const convertedSubtotal = roundMoney(
-    convertedItems.reduce(
-      (total, item) => total + item.convertedLineTotal,
-      0
-    )
+  const hasUnavailableConversion = convertedItems.some(
+    (item) => item.convertedLineTotal === null
   );
+
+  const convertedSubtotal = hasUnavailableConversion
+    ? null
+    : roundMoney(
+        convertedItems.reduce(
+          (total, item) =>
+            total + (item.convertedLineTotal ?? 0),
+          0
+        )
+      );
+
+  const usdToNgnRate = getExchangeRate(
+    exchangeRates,
+    "NGN"
+  );
+
+  const displayExchangeRate = getExchangeRate(
+    exchangeRates,
+    currency
+  );
+
+  // Derive the USD equivalent of the selected display subtotal.
+  const usdEquivalent =
+    convertedSubtotal === null
+      ? null
+      : currency === "USD"
+        ? convertedSubtotal
+        : currency === "NGN"
+          ? null
+          : safelyConvertCurrency(
+              convertedSubtotal,
+              currency,
+              "USD" as DisplayCurrency,
+              exchangeRates
+            );
+
+  // Indicative NGN equivalent for the explanatory breakdown.
+  // The server quote remains the payment authority.
+  const indicativeNgnAmount =
+    usdEquivalent === null
+      ? null
+      : safelyConvertCurrency(
+          usdEquivalent,
+          "USD",
+          "NGN",
+          exchangeRates
+        );
+
+  const quoteItemsKey = JSON.stringify(
+    items.map((item) => ({
+      variantId: item.variantId,
+      quantity: item.quantity,
+    }))
+  );
+
+  // Retrieve the authoritative server-calculated NGN estimate.
+  useEffect(() => {
+    if (!isLoaded || items.length === 0) {
+      setCheckoutQuote(null);
+      setQuoteError("");
+      setIsQuoteLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function loadCheckoutQuote() {
+      setIsQuoteLoading(true);
+      setQuoteError("");
+      setCheckoutQuote(null);
+
+      try {
+        const response = await fetch("/api/checkout/quote", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          cache: "no-store",
+          signal: controller.signal,
+          body: JSON.stringify({
+            items: JSON.parse(quoteItemsKey),
+          }),
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            result.error ||
+              "Unable to calculate the current NGN checkout estimate."
+          );
+        }
+
+        const quote = result.quote;
+        const amount = Number(quote?.amount);
+
+        if (
+          !quote ||
+          quote.currency !== "NGN" ||
+          !Number.isFinite(amount) ||
+          amount <= 0
+        ) {
+          throw new Error(
+            "The server returned an invalid checkout estimate."
+          );
+        }
+
+        if (!controller.signal.aborted) {
+          setCheckoutQuote({
+            amount,
+            currency: "NGN",
+            exchangeRate: getOptionalNumber(
+              quote.effectiveRate
+            ),
+            referenceRate: getOptionalNumber(
+              quote.referenceRate
+            ),
+            bufferPercent: getOptionalNumber(
+              quote.bufferPercent
+            ),
+          });
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+
+        setCheckoutQuote(null);
+
+        setQuoteError(
+          error instanceof Error
+            ? error.message
+            : "Unable to calculate the current NGN checkout estimate."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsQuoteLoading(false);
+        }
+      }
+    }
+
+    loadCheckoutQuote();
+
+    return () => {
+      controller.abort();
+    };
+  }, [isLoaded, quoteItemsKey, items.length]);
 
   // Verify payment when Monnify redirects the customer back.
   useEffect(() => {
@@ -173,6 +400,7 @@ export default function CartPageContent({
           if (result.paid) {
             clearCart();
             setPaymentVerified(true);
+
             showPaymentMessage(
               `Your payment has been verified. Order ${orderNumber} is confirmed.`
             );
@@ -230,13 +458,17 @@ export default function CartPageContent({
     }));
   }
 
-  async function handleCheckout(event: FormEvent<HTMLFormElement>) {
+  async function handleCheckout(
+    event: FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
 
     if (!items.length) {
       setCheckoutError("Your shopping bag is empty.");
       return;
     }
+
+    if (isSubmitting) return;
 
     setCheckoutError("");
     setIsSubmitting(true);
@@ -247,6 +479,7 @@ export default function CartPageContent({
         headers: {
           "Content-Type": "application/json",
         },
+        cache: "no-store",
         body: JSON.stringify({
           items: items.map((item) => ({
             variantId: item.variantId,
@@ -260,7 +493,8 @@ export default function CartPageContent({
 
       if (!response.ok || !result.checkoutUrl) {
         throw new Error(
-          result.error || "We couldn't start checkout. Please try again."
+          result.error ||
+            "We couldn't start checkout. Please try again."
         );
       }
 
@@ -276,10 +510,18 @@ export default function CartPageContent({
     }
   }
 
+  const header = (
+    <Header
+      settings={settings}
+      exchangeRates={exchangeRates}
+      displayCurrency={displayCurrency}
+    />
+  );
+
   if (!isLoaded) {
     return (
       <main className="site-shell">
-        <Header settings={settings} />
+        {header}
 
         <div className="cart-loading">
           <span>{settings.store_name}</span>
@@ -294,13 +536,15 @@ export default function CartPageContent({
   if (paymentVerified) {
     return (
       <main className="site-shell">
-        <Header settings={settings} />
+        {header}
 
         <section className="cart-page">
           <div className="cart-payment-confirmation">
             <span className="cart-eyebrow">ORDER CONFIRMED</span>
 
-            <h1>Thank you for choosing {settings.store_name}.</h1>
+            <h1>
+              Thank you for choosing {settings.store_name}.
+            </h1>
 
             <p>{paymentMessage}</p>
 
@@ -320,7 +564,7 @@ export default function CartPageContent({
 
   return (
     <main className="site-shell">
-      <Header settings={settings} />
+      {header}
 
       <section className="cart-page">
         <div className="cart-page-heading">
@@ -410,7 +654,9 @@ export default function CartPageContent({
                           <button
                             type="button"
                             className="cart-remove-button"
-                            onClick={() => removeItem(item.variantId)}
+                            onClick={() =>
+                              removeItem(item.variantId)
+                            }
                             aria-label={`Remove ${item.name} from your bag`}
                           >
                             REMOVE
@@ -475,10 +721,12 @@ export default function CartPageContent({
                           </div>
 
                           <span className="cart-page-item-price">
-                            {formatPrice(
-                              item.convertedLineTotal,
-                              currency
-                            )}
+                            {item.convertedLineTotal === null
+                              ? "Price unavailable"
+                              : formatPrice(
+                                  item.convertedLineTotal,
+                                  currency
+                                )}
                           </span>
                         </div>
                       </div>
@@ -588,7 +836,10 @@ export default function CartPageContent({
                         required
                         value={address.addressLine1}
                         onChange={(event) =>
-                          updateAddress("addressLine1", event.target.value)
+                          updateAddress(
+                            "addressLine1",
+                            event.target.value
+                          )
                         }
                       />
                     </label>
@@ -601,7 +852,10 @@ export default function CartPageContent({
                         autoComplete="address-line2"
                         value={address.addressLine2}
                         onChange={(event) =>
-                          updateAddress("addressLine2", event.target.value)
+                          updateAddress(
+                            "addressLine2",
+                            event.target.value
+                          )
                         }
                       />
                     </label>
@@ -642,7 +896,10 @@ export default function CartPageContent({
                         autoComplete="postal-code"
                         value={address.postalCode}
                         onChange={(event) =>
-                          updateAddress("postalCode", event.target.value)
+                          updateAddress(
+                            "postalCode",
+                            event.target.value
+                          )
                         }
                       />
                     </label>
@@ -694,7 +951,10 @@ export default function CartPageContent({
 
                   <p className="cart-payment-footnote">
                     You&apos;ll be redirected to Monnify to complete your
-                    payment. This store is currently using sandbox testing.
+                    payment. Payments are currently processed in NGN.
+                    The NGN estimate below is calculated by our server
+                    using the original product prices and current
+                    checkout exchange rate.
                   </p>
                 </section>
               </div>
@@ -711,12 +971,14 @@ export default function CartPageContent({
                 <div className="cart-summary-line">
                   <span>Items ({itemCount})</span>
                   <span>
-                    {formatPrice(convertedSubtotal, currency)}
+                    {convertedSubtotal === null
+                      ? "Unavailable"
+                      : formatPrice(convertedSubtotal, currency)}
                   </span>
                 </div>
 
                 <div className="cart-summary-line">
-                  <span>Delivery</span>
+                  <span>Delivery cost</span>
                   <span>Confirmed before fulfilment</span>
                 </div>
 
@@ -725,50 +987,337 @@ export default function CartPageContent({
                 <div className="cart-summary-total">
                   <span>SUBTOTAL</span>
                   <strong>
-                    {formatPrice(convertedSubtotal, currency)}
+                    {convertedSubtotal === null
+                      ? "Unavailable"
+                      : formatPrice(convertedSubtotal, currency)}
                   </strong>
                 </div>
 
+                {/* SERVER-CALCULATED NGN PAYMENT ESTIMATE */}
+
                 <div className="cart-checkout-currency">
                   <span className="cart-eyebrow">
-                    CURRENCY CONVERSION
+                    MONNIFY PAYMENT ESTIMATE
                   </span>
 
-                  <div className="cart-currency-line">
-                    <span>CBN reference rate</span>
-                    <strong>
-                      {formatPrice(
-                        exchangeRate.referenceRate,
-                        currency
-                      )}{" "}
-                      / {exchangeRate.baseCurrency}
-                    </strong>
-                  </div>
+                  {isQuoteLoading ? (
+                    <p role="status">
+                      Calculating your NGN payment estimate...
+                    </p>
+                  ) : checkoutQuote ? (
+                    <>
+                      <div className="cart-currency-line">
+                        <span>Estimated amount payable (NGN)</span>
+                        <strong>
+                          {formatPrice(
+                            checkoutQuote.amount,
+                            checkoutQuote.currency
+                          )}
+                        </strong>
+                      </div>
 
-                  <div className="cart-currency-line">
-                    <span>AVELUNE pricing buffer</span>
-                    <strong>{exchangeRate.bufferPercent}%</strong>
-                  </div>
+                      <p>
+                        This estimate is calculated securely from
+                        current product and variant prices stored
+                        on our server.
+                      </p>
 
-                  <div className="cart-currency-effective">
-                    <span>APPLIED EXCHANGE RATE</span>
-                    <strong>
-                      {formatPrice(exchangeRate.effectiveRate, currency)}{" "}
-                      / {exchangeRate.baseCurrency}
-                    </strong>
-                  </div>
-
-                  <p>
-                    The {exchangeRate.bufferPercent}% pricing buffer is
-                    already included in the applied exchange rate. It is
-                    not a separate checkout fee.
-                  </p>
+                      <p>
+                        The final amount will be recalculated during
+                        checkout before Monnify payment is initiated.
+                      </p>
+                    </>
+                  ) : (
+                    <p role="status">
+                      {quoteError ||
+                        "Your NGN payment estimate will appear here once it is available."}
+                    </p>
+                  )}
                 </div>
 
+                {/* EXPANDABLE CURRENCY CONVERSION BREAKDOWN */}
+
+                <details className="cart-checkout-currency cart-conversion-breakdown">
+                  <summary className="cart-conversion-summary">
+                    <span className="cart-eyebrow">
+                      YOUR CURRENCY CONVERSION BREAKDOWN
+                    </span>
+                    <span className="cart-conversion-toggle">
+                      VIEW DETAILS
+                    </span>
+                  </summary>
+
+                  <div className="cart-conversion-content">
+                    <div className="cart-currency-line">
+                      <span>Your displayed subtotal</span>
+                      <strong>
+                        {convertedSubtotal === null
+                          ? "Unavailable"
+                          : formatPrice(convertedSubtotal, currency)}
+                      </strong>
+                    </div>
+
+                    {currency === "NGN" ? (
+                      <div className="cart-conversion-stage">
+                        <span className="cart-eyebrow">
+                          PAYMENT CURRENCY
+                        </span>
+
+                        <div className="cart-currency-line">
+                          <span>Display currency</span>
+                          <strong>NGN</strong>
+                        </div>
+
+                        <p>
+                          Your order is already displayed in
+                          Nigerian Naira. No display-currency
+                          conversion is required.
+                        </p>
+                      </div>
+                    ) : currency === "USD" ? (
+                      <div className="cart-conversion-stage">
+                        <span className="cart-eyebrow">
+                          STAGE 1 — USD → NGN
+                        </span>
+
+                        {usdToNgnRate ? (
+                          <>
+                            <div className="cart-currency-line">
+                              <span>USD reference rate</span>
+                              <strong>
+                                {formatPrice(
+                                  usdToNgnRate.referenceRate,
+                                  "NGN"
+                                )}{" "}
+                                / USD
+                              </strong>
+                            </div>
+
+                            <div className="cart-currency-line">
+                              <span>AVELUNE pricing adjustment</span>
+                              <strong>
+                                {usdToNgnRate.bufferPercent}%
+                              </strong>
+                            </div>
+
+                            <div className="cart-currency-effective">
+                              <span>APPLIED EXCHANGE RATE</span>
+                              <strong>
+                                {formatRate(usdToNgnRate, "NGN")}
+                              </strong>
+                            </div>
+
+                            {usdEquivalent !== null &&
+                              indicativeNgnAmount !== null && (
+                                <div className="cart-conversion-calculation">
+                                  <span>ESTIMATED CONVERSION</span>
+
+                                  <strong>
+                                    {formatPrice(usdEquivalent, "USD")}
+                                    {" "}×{" "}
+                                    {formatPrice(
+                                      usdToNgnRate.effectiveRate,
+                                      "NGN"
+                                    )}
+                                  </strong>
+
+                                  <strong>
+                                    ≈{" "}
+                                    {formatPrice(
+                                      indicativeNgnAmount,
+                                      "NGN"
+                                    )}
+                                  </strong>
+                                </div>
+                              )}
+                          </>
+                        ) : (
+                          <p>
+                            The USD to NGN exchange rate is currently
+                            unavailable.
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="cart-conversion-stage">
+                          <span className="cart-eyebrow">
+                            STAGE 1 — {currency} → USD
+                          </span>
+
+                          {displayExchangeRate ? (
+                            <>
+                              <div className="cart-currency-line">
+                                <span>{currency} reference rate</span>
+                                <strong>
+                                  {formatPrice(
+                                    displayExchangeRate.referenceRate,
+                                    currency
+                                  )}{" "}
+                                  / USD
+                                </strong>
+                              </div>
+
+                              <div className="cart-currency-line">
+                                <span>AVELUNE pricing adjustment</span>
+                                <strong>
+                                  {displayExchangeRate.bufferPercent}%
+                                </strong>
+                              </div>
+
+                              <div className="cart-currency-effective">
+                                <span>APPLIED DISPLAY RATE</span>
+                                <strong>
+                                  {formatRate(
+                                    displayExchangeRate,
+                                    currency
+                                  )}
+                                </strong>
+                              </div>
+
+                              {convertedSubtotal !== null &&
+                                usdEquivalent !== null && (
+                                  <div className="cart-conversion-calculation">
+                                    <span>USD EQUIVALENT</span>
+
+                                    <strong>
+                                      {formatPrice(
+                                        convertedSubtotal,
+                                        currency
+                                      )}
+                                      {" "}÷{" "}
+                                      {displayExchangeRate.effectiveRate.toFixed(5)}
+                                    </strong>
+
+                                    <strong>
+                                      ≈{" "}
+                                      {formatPrice(
+                                        usdEquivalent,
+                                        "USD"
+                                      )}
+                                    </strong>
+                                  </div>
+                                )}
+                            </>
+                          ) : (
+                            <p>
+                              The selected currency conversion rate
+                              is currently unavailable.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="cart-conversion-stage">
+                          <span className="cart-eyebrow">
+                            STAGE 2 — USD → NGN
+                          </span>
+
+                          {usdToNgnRate ? (
+                            <>
+                              <div className="cart-currency-line">
+                                <span>USD reference rate</span>
+                                <strong>
+                                  {formatPrice(
+                                    usdToNgnRate.referenceRate,
+                                    "NGN"
+                                  )}{" "}
+                                  / USD
+                                </strong>
+                              </div>
+
+                              <div className="cart-currency-line">
+                                <span>AVELUNE pricing adjustment</span>
+                                <strong>
+                                  {usdToNgnRate.bufferPercent}%
+                                </strong>
+                              </div>
+
+                              <div className="cart-currency-effective">
+                                <span>APPLIED PAYMENT RATE</span>
+                                <strong>
+                                  {formatRate(
+                                    usdToNgnRate,
+                                    "NGN"
+                                  )}
+                                </strong>
+                              </div>
+
+                              {usdEquivalent !== null &&
+                                indicativeNgnAmount !== null && (
+                                  <div className="cart-conversion-calculation">
+                                    <span>NGN EQUIVALENT</span>
+
+                                    <strong>
+                                      {formatPrice(
+                                        usdEquivalent,
+                                        "USD"
+                                      )}
+                                      {" "}×{" "}
+                                      {formatPrice(
+                                        usdToNgnRate.effectiveRate,
+                                        "NGN"
+                                      )}
+                                    </strong>
+
+                                    <strong>
+                                      ≈{" "}
+                                      {formatPrice(
+                                        indicativeNgnAmount,
+                                        "NGN"
+                                      )}
+                                    </strong>
+                                  </div>
+                                )}
+                            </>
+                          ) : (
+                            <p>
+                              The USD to NGN exchange rate is currently
+                              unavailable.
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    )}
+
+                    {/* SINGLE EXPLANATION OF THE 3% ADJUSTMENT */}
+
+                    {currency !== "NGN" && (
+                      <div className="cart-conversion-buffer-note">
+                        <strong>
+                          Why is there a 3% exchange-rate adjustment?
+                        </strong>
+
+                        <p>
+                          AVELUNE applies a 3% adjustment to the
+                          reference exchange rate to account for
+                          exchange-rate fluctuations and provide
+                          a more consistent pricing basis. This
+                          adjustment is already reflected in the
+                          applied rate shown above. It is not an
+                          additional fee charged at checkout.
+                        </p>
+                      </div>
+                    )}
+
+                    <p className="cart-conversion-disclaimer">
+                      This breakdown illustrates the currency
+                      conversion using AVELUNE&apos;s displayed
+                      exchange rates. Minor differences may occur
+                      due to rounding. The server-calculated NGN
+                      checkout estimate above remains authoritative.
+                    </p>
+                  </div>
+                </details>
+
                 <p className="cart-summary-note">
-                  Delivery costs and applicable taxes will be confirmed
-                  before fulfilment. Your final payment amount is
-                  calculated securely by our server.
+                  Your order is displayed in {currency}. Monnify
+                  currently processes payments in NGN. The final
+                  NGN payment amount is calculated securely by our
+                  server using original product prices and the
+                  applicable checkout exchange rate. Your confirmed
+                  payment amount will be shown before payment is
+                  initiated. Delivery costs and applicable taxes
+                  will be confirmed before fulfilment.
                 </p>
 
                 {checkoutError && (
